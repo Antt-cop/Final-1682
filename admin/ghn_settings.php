@@ -211,36 +211,7 @@ if (!$shop) {
     </div>
 
     <div class="col-lg-4">
-        <!-- Guide Card -->
-        <div class="guide-card p-4 mb-4">
-            <h6 class="font-weight-bold text-warning mb-3">
-                <i class="fas fa-book mr-2"></i> How to Get GHN API Credentials
-            </h6>
-            <ol class="pl-3 mb-0" style="line-height: 2;">
-                <li>Log in to <a href="https://5sao.ghn.vn" target="_blank" class="text-warning font-weight-bold">GHN Portal</a></li>
-                <li>Go to <em>Settings &rarr; Store Information</em></li>
-                <li>Copy <strong>Shop ID</strong> (e.g. <code>201586</code> &mdash; <em>do not copy Client ID</em>)</li>
-                <li>Go to <em>Settings &rarr; Token Management &rarr; API Token</em></li>
-                <li>Copy <strong>API Token</strong></li>
-                <li>Paste into the form and click <strong>Save Configuration</strong></li>
-            </ol>
-        </div>
-
-        <!-- What GHN is used for -->
-        <div class="card shadow-sm mb-4">
-            <div class="card-header bg-white">
-                <h6 class="m-0"><i class="fas fa-info-circle text-info mr-2"></i> What is GHN used for?</h6>
-            </div>
-            <div class="card-body">
-                <ul class="list-unstyled mb-0" style="line-height: 2.2; font-size: 14px;">
-                    <li><i class="fas fa-check text-success mr-2"></i> Calculate shipping fees at checkout</li>
-                    <li><i class="fas fa-check text-success mr-2"></i> Create shipping labels &amp; push orders</li>
-                    <li><i class="fas fa-check text-success mr-2"></i> Get tracking codes for customers</li>
-                    <li><i class="fas fa-check text-success mr-2"></i> Update status via Webhook</li>
-                </ul>
-            </div>
-        </div>
-
+        
         <?php if ($shop): ?>
         <div class="card border-info shadow-sm">
             <div class="card-body text-center py-3">

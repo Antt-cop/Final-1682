@@ -17,6 +17,17 @@ require_once ROOT_PATH . '/app/services/StandingAgreementService.php';
 
 // Fetch Cart Products for Summary using packaging helper
 $resolved_cart = resolve_cart_items($_SESSION['cart'] ?? [], $conn);
+
+// Guard: Disallow checkout if any item exceeds warehouse stock or is invalid
+if (!empty($resolved_cart['has_stock_error'])) {
+    $err_str = !empty($resolved_cart['stock_error_messages']) 
+        ? implode(' ', $resolved_cart['stock_error_messages']) 
+        : 'Có sản phẩm trong giỏ hàng vượt quá số lượng tồn kho khả dụng.';
+    $_SESSION['error'] = 'Không thể tiến hành thanh toán: ' . $err_str . ' Vui lòng điều chỉnh lại giỏ hàng.';
+    header("Location: " . BASE_URL . "/public/cart.php");
+    exit;
+}
+
 $cart_items    = $resolved_cart['items'];
 $sub_total     = $resolved_cart['sub_total'];
 $bulk_discount = $resolved_cart['bulk_discount'];

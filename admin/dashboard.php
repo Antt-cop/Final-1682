@@ -124,6 +124,32 @@ $recent_orders_result = $conn->query("
     </div>
 </div>
 
+<?php
+$chk_disp = $conn->query("SHOW TABLES LIKE 'order_disputes'");
+$pending_disp_cnt = 0;
+if ($chk_disp && $chk_disp->num_rows > 0) {
+    $pending_disp_cnt = (int)($conn->query("SELECT COUNT(*) as c FROM order_disputes WHERE status = 'pending'")->fetch_assoc()['c'] ?? 0);
+}
+?>
+<?php if ($pending_disp_cnt > 0): ?>
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="alert alert-warning border-warning shadow-sm d-flex justify-content-between align-items-center flex-wrap p-3" style="border-left: 6px solid #f59e0b !important; border-radius: 10px; background: #fffbeb;">
+            <div class="d-flex align-items-center">
+                <i class="fas fa-exclamation-triangle fa-2x text-warning mr-3"></i>
+                <div>
+                    <h5 class="alert-heading font-weight-bold mb-1 text-dark">Có <?= $pending_disp_cnt ?> Phiếu Khiếu Nại / Báo Thiếu Hàng Cần Thẩm Định &amp; Giải Quyết!</h5>
+                    <p class="mb-0 text-muted small">Khách hàng đã báo cáo sự cố đợt giao và tải lên ảnh biên bản ký nhận. Quản trị viên cần xem xét phương án giao bù hoặc khấu trừ công nợ.</p>
+                </div>
+            </div>
+            <a href="disputes.php?status=pending" class="btn btn-warning text-dark font-weight-bold shadow-sm mt-2 mt-md-0">
+                <i class="fas fa-gavel mr-1"></i> Xem &amp; Giải Quyết Ticket Ngay (<?= $pending_disp_cnt ?>)
+            </a>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
 <div class="row">
     <!-- Recent Orders -->
     <div class="col-lg-7 mb-4">

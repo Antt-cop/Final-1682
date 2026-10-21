@@ -75,6 +75,23 @@ function renderOrderDetails(order) {
     html += '</div></div>';
     html += '</div>';
 
+    // Notification Email status
+    html += '<div class="card bg-light border p-3 mb-3 shadow-sm">';
+    html += '<div class="d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">';
+    html += '<div>';
+    html += '<span class="font-weight-bold"><i class="fas fa-envelope mr-1 text-primary"></i> Email xuất kho / Đang giao:</span> ';
+    if (order.delivering_notified_at) {
+        html += '<span class="badge badge-success px-2 py-1"><i class="fas fa-check-circle mr-1"></i> Đã gửi lúc ' + new Date(order.delivering_notified_at).toLocaleString() + '</span>';
+    } else {
+        html += '<span class="badge badge-secondary px-2 py-1"><i class="fas fa-clock mr-1"></i> Chưa gửi</span>';
+    }
+    html += '</div>';
+    html += '<button type="button" class="btn btn-sm btn-outline-primary" onclick="resendDeliveryEmail(' + order.id + ', this)">';
+    html += '<i class="fas fa-paper-plane mr-1"></i> ' + (order.delivering_notified_at ? 'Gửi lại Email xuất kho' : 'Gửi Email xuất kho ngay');
+    html += '</button>';
+    html += '</div>';
+    html += '</div>';
+
     // Tracking code display (if already set)
     if (order.tracking_code) {
         html += '<div class="alert alert-info d-flex align-items-center mb-3">';
@@ -82,6 +99,55 @@ function renderOrderDetails(order) {
         html += '<span><strong>GHN Tracking Code:</strong> ' + order.tracking_code + '</span>';
         html += '<a href="https://donhang.ghn.vn/?order_code=' + order.tracking_code + '" target="_blank" class="btn btn-sm btn-info ml-auto"><i class="fas fa-external-link-alt mr-1"></i>Track on GHN</a>';
         html += '</div>';
+    }
+
+    // Dispute / Ticket Section
+    if (order.dispute) {
+        var d = order.dispute;
+        var dBadge = 'badge-secondary';
+        var dText = 'Chờ đối soát';
+        if (d.status === 'pending') { dBadge = 'badge-warning text-dark'; dText = 'Đang Chờ Xử Lý'; }
+        else if (d.status === 'resolved_redeliver') { dBadge = 'badge-info'; dText = 'Đã Duyệt Giao Bù'; }
+        else if (d.status === 'resolved_credit') { dBadge = 'badge-success'; dText = 'Đã Khấu Trừ Công Nợ'; }
+        else if (d.status === 'rejected') { dBadge = 'badge-danger'; dText = 'Đã Từ Chối'; }
+
+        html += '<div class="card border-warning mb-3 shadow-sm" style="border-left: 5px solid #f59e0b !important;">';
+        html += '<div class="card-header bg-warning text-dark d-flex justify-content-between align-items-center py-2">';
+        html += '<span><i class="fas fa-exclamation-triangle mr-1"></i> <strong>Ticket Khiếu Nại Báo Thiếu/Lỗi Hàng (#DISP-' + String(d.id).padStart(4, '0') + ')</strong></span>';
+        html += '<span class="badge ' + dBadge + ' px-2 py-1">' + dText + '</span>';
+        html += '</div>';
+        html += '<div class="card-body p-3">';
+        html += '<div class="row">';
+        html += '<div class="col-md-8">';
+        html += '<p class="mb-1 small"><strong>Loại sự cố:</strong> ' + (d.issue_type || 'N/A') + '</p>';
+        html += '<div class="mb-2 small font-italic bg-light p-2 rounded border" style="white-space:pre-line;">' + (d.details || 'Không có mô tả') + '</div>';
+        if (d.status === 'pending') {
+            html += '<a href="disputes.php?search=' + order.id + '" class="btn btn-sm btn-warning text-dark font-weight-bold shadow-sm">';
+            html += '<i class="fas fa-gavel mr-1"></i> Xem &amp; Giải Quyết Ticket Này Ngay';
+            html += '</a>';
+        } else {
+            html += '<div class="small text-muted border-top pt-2">';
+            html += '<strong>Phương án:</strong> ' + (d.resolution_action || d.status);
+            if (d.deduction_amount > 0) html += ' | <strong>Giảm trừ:</strong> ' + parseFloat(d.deduction_amount).toLocaleString('vi-VN') + ' ₫';
+            if (d.redelivery_date) html += ' | <strong>Ngày giao bù:</strong> ' + d.redelivery_date;
+            if (d.resolution_note) html += '<br><strong>Ghi chú:</strong> ' + d.resolution_note;
+            html += '</div>';
+            html += '<a href="disputes.php?search=' + order.id + '" class="btn btn-sm btn-outline-secondary mt-2">';
+            html += '<i class="fas fa-history mr-1"></i> Mở Lịch Sử Giải Quyết';
+            html += '</a>';
+        }
+        html += '</div>';
+        html += '<div class="col-md-4 text-center border-left">';
+        if (d.evidence_image) {
+            html += '<label class="small font-weight-bold d-block text-muted">Biên bản / Bằng chứng:</label>';
+            html += '<a href="../' + d.evidence_image + '" target="_blank">';
+            html += '<img src="../' + d.evidence_image + '" class="img-thumbnail rounded" style="max-height:100px; cursor:zoom-in;" title="Bấm để xem ảnh gốc">';
+            html += '</a>';
+            html += '<small class="d-block text-muted mt-1" style="font-size:11px;">Bấm để phóng to</small>';
+        } else {
+            html += '<span class="text-muted small">Không đính kèm ảnh</span>';
+        }
+        html += '</div></div></div></div>';
     }
 
     // Items Table
@@ -183,6 +249,30 @@ function updatePaymentStatus(id, payment_status) {
             }
         } catch(e) {
             alert('Error connecting to server.');
+        }
+    });
+}
+
+function resendDeliveryEmail(id, btnElem) {
+    var $btn = $(btnElem);
+    var oldText = $btn.html();
+    $btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin mr-1"></i> Đang gửi...');
+    $.post('../app/handlers/admin_orders.php', {
+        action: 'resend_delivery_email',
+        id: id
+    }, function(response) {
+        try {
+            var res = typeof response === 'object' ? response : JSON.parse(response);
+            if (res.status === 'success') {
+                alert('✅ ' + (res.message || 'Email đã được gửi thành công!'));
+                viewOrder(id);
+            } else {
+                alert('❌ ' + (res.message || 'Không thể gửi email.'));
+                $btn.prop('disabled', false).html(oldText);
+            }
+        } catch(e) {
+            alert('Lỗi kết nối máy chủ.');
+            $btn.prop('disabled', false).html(oldText);
         }
     });
 }

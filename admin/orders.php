@@ -17,11 +17,22 @@ if ($status_filter) {
     $where .= " AND o.status = '$safe_status'";
 }
 
+$dispute_filter = $_GET['dispute'] ?? '';
+if ($dispute_filter === 'pending') {
+    $where .= " AND d.status = 'pending'";
+} elseif ($dispute_filter === 'any') {
+    $where .= " AND d.id IS NOT NULL";
+}
+
 $orders = [];
 $query = "
-    SELECT o.*, u.username, u.email 
+    SELECT o.*, u.username, u.email,
+           d.id as dispute_id, d.status as dispute_status
     FROM orders o 
     LEFT JOIN users u ON o.user_id = u.id 
+    LEFT JOIN order_disputes d ON d.id = (
+        SELECT id FROM order_disputes WHERE order_id = o.id ORDER BY id DESC LIMIT 1
+    )
     $where 
     ORDER BY o.created_at DESC
 ";
@@ -47,9 +58,17 @@ if ($res) {
 <?php endif; ?>
 
 <div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <h4 class="m-0"><i class="fas fa-shopping-cart"></i> All Orders</h4>
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap" style="gap: 10px;">
+        <div class="d-flex align-items-center">
+            <h4 class="m-0 mr-3"><i class="fas fa-shopping-cart"></i> All Orders</h4>
+            <a href="orders.php?dispute=pending" class="btn btn-sm <?= $dispute_filter === 'pending' ? 'btn-warning text-dark font-weight-bold shadow-sm' : 'btn-outline-warning text-dark' ?>">
+                <i class="fas fa-exclamation-triangle mr-1"></i> Đơn Có Ticket Chờ Duyệt
+            </a>
+        </div>
         <form class="form-inline" method="GET" action="">
+            <?php if($dispute_filter): ?>
+                <input type="hidden" name="dispute" value="<?= htmlspecialchars($dispute_filter) ?>">
+            <?php endif; ?>
             <select name="status" class="form-control form-control-sm mr-2" onchange="this.form.submit()">
                 <option value="">All Statuses</option>
                 <option value="pending" <?= $status_filter == 'pending' ? 'selected' : '' ?>>Pending</option>
@@ -63,7 +82,7 @@ if ($res) {
                 <input type="text" name="search" class="form-control form-control-sm" placeholder="Search order/customer..." value="<?= htmlspecialchars($search) ?>">
                 <div class="input-group-append">
                     <button class="btn btn-sm btn-secondary" type="submit"><i class="fas fa-search"></i></button>
-                    <?php if($search || $status_filter): ?>
+                    <?php if($search || $status_filter || $dispute_filter): ?>
                         <a href="orders.php" class="btn btn-sm btn-light"><i class="fas fa-times"></i></a>
                     <?php endif; ?>
                 </div>
@@ -96,6 +115,31 @@ if ($res) {
                                         <span class="badge badge-warning text-dark d-block mt-1"><i class="fas fa-bolt mr-1"></i> Urgent Restock</span>
                                     <?php elseif(($o['order_type'] ?? '') === 'standing_release'): ?>
                                         <span class="badge badge-info d-block mt-1"><i class="fas fa-boxes mr-1"></i> Batch Release</span>
+                                    <?php endif; ?>
+                                    <?php if(!empty($o['delivering_notified_at'])): ?>
+                                        <span class="badge badge-light border text-success d-block mt-1" title="Email xuất kho đã gửi lúc <?= date('d/m/Y H:i', strtotime($o['delivering_notified_at'])) ?>">
+                                            <i class="fas fa-envelope-open-text text-success mr-1"></i> Mail Sent
+                                        </span>
+                                    <?php endif; ?>
+
+                                    <?php if(!empty($o['dispute_id'])): ?>
+                                        <?php if($o['dispute_status'] === 'pending'): ?>
+                                            <a href="disputes.php?search=<?= $o['id'] ?>" class="badge badge-warning text-dark d-block mt-1 shadow-sm font-weight-bold p-1" title="Khách báo thiếu/lỗi hàng - Bấm để giải quyết">
+                                                <i class="fas fa-exclamation-triangle mr-1"></i> Ticket Chờ Xử Lý
+                                            </a>
+                                        <?php elseif($o['dispute_status'] === 'resolved_redeliver'): ?>
+                                            <a href="disputes.php?search=<?= $o['id'] ?>" class="badge badge-info d-block mt-1 font-weight-bold" title="Xem chi tiết ticket giao bù">
+                                                <i class="fas fa-truck mr-1"></i> Đã Duyệt Giao Bù
+                                            </a>
+                                        <?php elseif($o['dispute_status'] === 'resolved_credit'): ?>
+                                            <a href="disputes.php?search=<?= $o['id'] ?>" class="badge badge-success d-block mt-1 font-weight-bold" title="Xem chi tiết ticket trừ công nợ">
+                                                <i class="fas fa-coins mr-1"></i> Đã Trừ Công Nợ
+                                            </a>
+                                        <?php elseif($o['dispute_status'] === 'rejected'): ?>
+                                            <a href="disputes.php?search=<?= $o['id'] ?>" class="badge badge-secondary d-block mt-1" title="Xem chi tiết ticket từ chối">
+                                                <i class="fas fa-times mr-1"></i> Đã Từ Chối
+                                            </a>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
                                 <td><?= htmlspecialchars($o['username'] ?? 'Unknown') ?><br><small class="text-muted"><?= htmlspecialchars($o['email'] ?? '') ?></small></td>
@@ -138,6 +182,13 @@ if ($res) {
                                             </button>
                                         <?php endif; ?>
                                     <?php endif; ?>
+
+                                    <?php if(!empty($o['dispute_id']) && $o['dispute_status'] === 'pending'): ?>
+                                        <a href="disputes.php?search=<?= $o['id'] ?>" class="btn btn-sm btn-warning text-dark font-weight-bold d-block mb-1 shadow-sm" title="Giải Quyết Khiếu Nại Ngay">
+                                            <i class="fas fa-gavel mr-1"></i> Giải Quyết Ticket
+                                        </a>
+                                    <?php endif; ?>
+
                                     <button class="btn btn-sm btn-info" onclick="viewOrder(<?= $o['id'] ?>)" title="Details"><i class="fas fa-eye"></i></button>
                                     <a href="invoice.php?id=<?= $o['id'] ?>" target="_blank" class="btn btn-sm btn-outline-secondary" title="Invoice"><i class="fas fa-file-invoice"></i></a>
                                 </td>
@@ -237,7 +288,7 @@ function pushToGHN(orderId, btnElem) {
 }
 </script>
 <?php
-$extra_scripts = ['js/admin_orders.js'];
+$extra_scripts = ['js/admin_orders.js?v=' . time()];
 include __DIR__ . '/footer.php';
 ?>
 

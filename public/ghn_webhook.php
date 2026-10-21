@@ -152,71 +152,9 @@ if ($localStatus) {
             // ── Delivering email notification ────────────────────────────────
             // Send once when GHN status is 'delivering' and we haven't notified yet
             if (($status === 'delivering') && empty($row['delivering_notified_at'])) {
-                try {
-                    $smtp_res = $conn->query("SELECT * FROM smtp_settings WHERE id = 1");
-                    $smtp = $smtp_res ? $smtp_res->fetch_assoc() : null;
-
-                    if ($smtp && !empty($smtp['smtp_server']) && !empty($row['buyer_email'])) {
-                        require_once ROOT_PATH . '/app/PHPMailer/Exception.php';
-                        require_once ROOT_PATH . '/app/PHPMailer/PHPMailer.php';
-                        require_once ROOT_PATH . '/app/PHPMailer/SMTP.php';
-
-                        $orderNum    = str_pad($orderId, 5, '0', STR_PAD_LEFT);
-                        $buyerName   = htmlspecialchars($row['buyer_name']);
-                        $buyerEmail  = $row['buyer_email'];
-                        $totalFmt    = number_format((int)$row['total_amount'], 0, ',', '.') . ' ₫';
-                        $address     = htmlspecialchars($row['shipping_address']);
-                        $trackingUrl = 'https://tracking.ghn.dev/?order_code=' . urlencode($orderCode);
-                        $payMethod   = strtoupper($row['payment_method']);
-
-                        $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
-                        $mail->isSMTP();
-                        $mail->Host     = $smtp['smtp_server'];
-                        $mail->SMTPAuth = true;
-                        $mail->Username = $smtp['smtp_username'];
-                        $mail->Password = $smtp['smtp_password'];
-                        if ($smtp['smtp_protocol'] === 'TLS') {
-                            $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_STARTTLS;
-                        } elseif ($smtp['smtp_protocol'] === 'SSL') {
-                            $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
-                        } else {
-                            $mail->SMTPSecure = '';
-                            $mail->SMTPAutoTLS = false;
-                        }
-                        $mail->Port    = $smtp['smtp_port'];
-                        $mail->setFrom($smtp['smtp_from_address'], $smtp['smtp_from_name']);
-                        $mail->addAddress($buyerEmail, $buyerName);
-                        $mail->isHTML(true);
-                        $mail->CharSet = 'UTF-8';
-                        $mail->Subject = "Your Order #$orderNum is Out for Delivery 🚚";
-                        $mail->Body    = "
-<p>Hi <b>{$buyerName}</b>,</p>
-<p>Great news! Your order is currently being delivered.</p>
-<table cellpadding='6' style='border-collapse:collapse;'>
-    <tr><td>📦 <b>Order</b></td><td>#$orderNum</td></tr>
-    <tr><td>💰 <b>Total</b></td><td>$totalFmt</td></tr>
-    <tr><td>💳 <b>Payment</b></td><td>$payMethod</td></tr>
-    <tr><td>📍 <b>Deliver to</b></td><td>$address</td></tr>
-    <tr><td>🔖 <b>Tracking code</b></td><td>$orderCode</td></tr>
-</table>
-<p>Please keep your phone nearby — the delivery partner will contact you shortly to arrange handover.</p>
-<p>If you miss the delivery, the order may be returned.<br>
-<a href='{$trackingUrl}'>Track your order here</a></p>
-<p>— CanteenB2B Team</p>";
-                        $mail->AltBody = "Hi $buyerName, your order #$orderNum is out for delivery. Tracking: $orderCode. Total: $totalFmt.";
-                        $mail->send();
-
-                        // Mark as notified
-                        $notifyStmt = $conn->prepare("UPDATE orders SET delivering_notified_at = NOW() WHERE id = ?");
-                        $notifyStmt->bind_param("i", $orderId);
-                        $notifyStmt->execute();
-                        $notifyStmt->close();
-
-                        file_put_contents(ROOT_PATH . '/ghn_webhook.log', date('Y-m-d H:i:s') . " - Delivering email sent to {$buyerEmail} for order #{$orderId}" . PHP_EOL, FILE_APPEND);
-                    }
-                } catch (\Exception $mailEx) {
-                    file_put_contents(ROOT_PATH . '/ghn_webhook.log', date('Y-m-d H:i:s') . " - Mail error for order #{$orderId}: " . $mailEx->getMessage() . PHP_EOL, FILE_APPEND);
-                }
+                require_once ROOT_PATH . '/app/services/NotificationService.php';
+                $notif = new \App\Services\NotificationService($conn);
+                $notif->sendOrderDeliveringEmail($orderId);
             }
             // ── End delivering notification ──────────────────────────────────
 

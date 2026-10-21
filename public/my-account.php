@@ -82,6 +82,16 @@ if ($m_check && $m_check->num_rows > 0) {
     }
 }
 
+// 5. Disputes / Tickets count
+$my_dispute_count = 0;
+$m_disp_chk = $conn->query("SHOW TABLES LIKE 'order_disputes'");
+if ($m_disp_chk && $m_disp_chk->num_rows > 0) {
+    $m_disp_res = $conn->query("SELECT COUNT(*) as cnt FROM order_disputes WHERE user_id = $user_id");
+    if ($m_disp_res && $mdr = $m_disp_res->fetch_assoc()) {
+        $my_dispute_count = intval($mdr['cnt']);
+    }
+}
+
 $flash_success = $_SESSION['flash_account_success'] ?? '';
 $flash_error = $_SESSION['flash_account_error'] ?? '';
 unset($_SESSION['flash_account_success'], $_SESSION['flash_account_error']);
@@ -560,10 +570,31 @@ include INCLUDES_PATH . '/header.php';
                                     <p>Manage notifications and offers</p>
                                 </div>
                                 <div class="card-footer-cta">
-                                    <span class="cta-link text-info font-weight-bold">Inbox & Alerts <i class="fa fa-arrow-right ml-1"></i></span>
+                                    <span class="cta-link text-info font-weight-bold">Inbox &amp; Alerts <i class="fa fa-arrow-right ml-1"></i></span>
                                 </div>
                             </div>
                             <a href="<?= BASE_URL ?>/public/messages.php" class="stretched-link" aria-label="Notifications"></a>
+                        </div>
+                    </div>
+
+                    <!-- 7. Tickets & Khiếu Nại B2B -->
+                    <div class="col-lg-4 col-md-6 mb-4">
+                        <div class="account-box h-100 position-relative card-tickets" style="border-top: 4px solid #f59e0b !important;">
+                            <div class="service-box">
+                                <div class="service-icon">
+                                    <span class="icon-bubble" style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%); color: #fff;">
+                                        <i class="fas fa-ticket-alt"></i>
+                                    </span>
+                                </div>
+                                <div class="service-desc">
+                                    <h4>Khiếu Nại &amp; Tickets <?php if ($my_dispute_count > 0): ?><span class="badge-pill-soft" style="background: #fef3c7; color: #b45309;"><?= $my_dispute_count ?> phiếu</span><?php endif; ?></h4>
+                                    <p>Xem tiến độ đối soát biên bản, xử lý giao bù hoặc trừ công nợ</p>
+                                </div>
+                                <div class="card-footer-cta">
+                                    <span class="cta-link text-warning font-weight-bold">Quản Lý Ticket <i class="fa fa-arrow-right ml-1"></i></span>
+                                </div>
+                            </div>
+                            <a href="<?= BASE_URL ?>/public/messages.php?tab=tickets" class="stretched-link" aria-label="Tickets"></a>
                         </div>
                     </div>
                 </div>

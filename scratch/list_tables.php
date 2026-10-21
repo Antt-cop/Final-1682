@@ -1,7 +1,10 @@
 <?php
 require_once __DIR__ . '/../bootstrap.php';
+require_once ROOT_PATH . '/app/config/db_connect.php';
+
 $conn = getDbConnection();
 $res = $conn->query("SHOW TABLES");
-while ($row = $res->fetch_array()) {
-    echo $row[0] . PHP_EOL;
+echo "=== ALL TABLES ===\n";
+while ($r = $res->fetch_row()) {
+    echo $r[0] . "\n";
 }

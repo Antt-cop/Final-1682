@@ -49,9 +49,11 @@ $related = [];
 if ($product) {
     $cat_id = intval($product['category_id']);
     $stmt2 = $conn->prepare(
-        "SELECT id, name, base_price, image_url FROM products 
-         WHERE category_id = ? AND id != ? AND status = 'active' 
-         ORDER BY RAND() LIMIT 8"
+        "SELECT p.id, p.name, p.base_price, p.image_url, p.box_unit, p.unit_type, p.conversion_rate, p.stock_quantity, p.storage_type, c.name AS category_name
+         FROM products p
+         LEFT JOIN categories c ON p.category_id = c.id
+         WHERE p.category_id = ? AND p.id != ? AND p.status = 'active' 
+         ORDER BY RAND() LIMIT 12"
     );
     $stmt2->bind_param('ii', $cat_id, $product_id);
     $stmt2->execute();
@@ -59,6 +61,7 @@ if ($product) {
     while ($r = $res2->fetch_assoc()) {
         $related[] = $r;
     }
+    $stmt2->close();
 }
 
 include INCLUDES_PATH . '/header.php';
@@ -168,14 +171,18 @@ include INCLUDES_PATH . '/header.php';
                             <div class="btn-group btn-group-toggle d-flex flex-wrap" data-toggle="buttons" id="unit-selector">
                                 <?php foreach ($sale_units as $u_key => $u_data): 
                                     $is_active = ($u_key === $default_unit_key);
+                                    $u_ratio = max(1, intval($u_data['ratio'] ?? 1));
+                                    $u_max = ($product['storage_type'] === 'non_storable') ? 9999 : floor(max(0, intval($product['stock_quantity'])) / $u_ratio);
                                 ?>
                                 <label class="btn btn-outline-success mr-2 mb-2 rounded <?= $is_active ? 'active' : '' ?>" style="cursor:pointer; font-weight:600; min-width: 150px; text-align: left;">
                                     <input type="radio" name="selected_unit" value="<?= $u_key ?>"
                                            data-price="<?= $u_data['price'] ?>"
                                            data-unitname="<?= htmlspecialchars($u_data['name']) ?>"
+                                           data-max="<?= $u_max ?>"
                                            autocomplete="off" <?= $is_active ? 'checked' : '' ?>>
                                     <div><?= htmlspecialchars($u_data['label']) ?></div>
                                     <span class="d-block text-danger font-weight-bold"><?= format_vnd($u_data['price']) ?></span>
+                                    <small class="text-muted d-block" style="font-size: 11px;">(Kho còn: <?= $u_max ?>)</small>
                                 </label>
                                 <?php endforeach; ?>
                             </div>
@@ -247,20 +254,33 @@ include INCLUDES_PATH . '/header.php';
                         </table>
 
                         <!-- Quantity + Cart -->
+                        <?php
+                        $is_storable = (!isset($product['storage_type']) || $product['storage_type'] !== 'non_storable');
+                        $default_max = $is_storable ? floor(max(0, intval($product['stock_quantity'])) / max(1, intval($default_unit['ratio']))) : 9999;
+                        $is_out_of_stock = ($is_storable && $default_max <= 0);
+                        ?>
                         <ul>
                             <li>
                                 <div class="form-group quantity-box">
                                     <label class="control-label font-weight-bold">Order Quantity:</label>
-                                    <input id="qty-input" class="form-control" value="1" min="1" max="9999" type="number">
+                                    <input id="qty-input" class="form-control" value="<?= $is_out_of_stock ? 0 : 1 ?>" min="1" max="<?= $default_max ?>" type="number" <?= $is_out_of_stock ? 'disabled' : '' ?> style="max-width: 140px;">
+                                    <small class="text-muted d-block mt-1" id="max-qty-hint">Kho còn tối đa: <strong id="max-qty-val"><?= $default_max ?></strong> <span id="max-qty-unit"><?= htmlspecialchars($default_unit['name']) ?></span></small>
+                                    <div id="qty-stock-warning" class="text-danger font-weight-bold mt-2 d-none" style="font-size: 13px; line-height: 1.4;">
+                                        <i class="fas fa-exclamation-triangle mr-1"></i><span id="qty-stock-warning-text"></span>
+                                    </div>
                                 </div>
                             </li>
                         </ul>
 
                         <div class="price-box-bar">
                             <div class="cart-and-bay-btn">
-                                <a class="btn hvr-hover add-to-cart-direct-btn"
-                                   href="#"
-                                   data-id="<?= $product['id'] ?>"><i class="fas fa-cart-plus mr-1"></i> Add to Cart</a>
+                                <?php if ($is_out_of_stock): ?>
+                                    <button type="button" class="btn btn-secondary disabled" disabled style="cursor:not-allowed;"><i class="fas fa-ban mr-1"></i> Hết hàng trong kho</button>
+                                <?php else: ?>
+                                    <a class="btn hvr-hover add-to-cart-direct-btn"
+                                       href="#"
+                                       data-id="<?= $product['id'] ?>"><i class="fas fa-cart-plus mr-1"></i> Add to Cart</a>
+                                <?php endif; ?>
                                 <a class="btn hvr-hover" href="<?= BASE_URL ?>/public/cart.php"><i class="fas fa-shopping-bag mr-1"></i> View Cart</a>
                             </div>
                         </div>
@@ -367,83 +387,137 @@ include INCLUDES_PATH . '/header.php';
             </div>
             <?php endif; ?>
 
-            <!-- Related Products -->
-            <?php if (!empty($related)): ?>
-            <div class="row my-5">
+            <!-- Related Products Section -->
+            <?php
+            $display_items = !empty($related) ? $related : [];
+            $section_title = !empty($product['category_name']) ? 'Related Products in ' . htmlspecialchars($product['category_name']) : 'Related Products';
+            $section_sub = 'Wholesale catering & canteen grade products in the same category';
+
+            if (empty($display_items)) {
+                $all_stmt = $conn->prepare(
+                    "SELECT p.id, p.name, p.base_price, p.image_url, p.box_unit, p.unit_type, p.conversion_rate, p.stock_quantity, p.storage_type, c.name AS category_name
+                     FROM products p
+                     LEFT JOIN categories c ON p.category_id = c.id
+                     WHERE p.status='active' AND p.id != ?
+                     ORDER BY RAND() LIMIT 12"
+                );
+                $all_stmt->bind_param('i', $product_id);
+                $all_stmt->execute();
+                $all_res = $all_stmt->get_result();
+                while ($fp = $all_res->fetch_assoc()) {
+                    $display_items[] = $fp;
+                }
+                $all_stmt->close();
+                $section_title = 'Featured Wholesale Products';
+                $section_sub = 'Top trending products for school & industrial canteens';
+            }
+
+            $card_discounts = [15, 20, 25, 12, 18, 30, 10, 22];
+            $card_ratings   = [4.9, 5.0, 4.8, 4.9, 4.7, 5.0];
+            $card_solds     = ['1.2k', '850', '2.4k', '640', '1.8k', '3.1k', '490', '920'];
+            ?>
+
+            <?php if (!empty($display_items)): ?>
+            <div class="row my-4">
                 <div class="col-lg-12">
-                    <div class="title-all text-center">
-                        <h1>Related Products</h1>
-                        <p>Other products in the same category you might like.</p>
-                    </div>
-                    <div class="featured-products-box owl-carousel owl-theme">
-                        <?php foreach ($related as $rp): ?>
-                        <div class="item">
-                            <div class="products-single fix">
-                                <div class="box-img-hover">
-                                    <img src="<?= asset_img($rp['image_url'] ?? '') ?>"
-                                         class="img-fluid" alt="<?= htmlspecialchars($rp['name']) ?>"
-                                         onerror="this.src='<?= BASE_URL ?>/assets/images/img-pro-01.jpg'">
-                                    <div class="mask-icon">
-                                        <ul>
-                                            <li>
-                                                <a href="<?= BASE_URL ?>/public/shop-detail.php?id=<?= $rp['id'] ?>"
-                                                   data-toggle="tooltip" data-placement="right" title="View">
-                                                    <i class="fas fa-eye"></i>
-                                                </a>
-                                            </li>
-                                            <li><a href="#" data-toggle="tooltip" data-placement="right" title="Compare"><i class="fas fa-sync-alt"></i></a></li>
-                                            <li><a href="#" data-toggle="tooltip" data-placement="right" title="Add to Wishlist"><i class="far fa-heart"></i></a></li>
-                                        </ul>
-                                        <a href="#" class="cart add-to-cart-btn" data-id="<?= $rp['id'] ?>">Add to Cart</a>
-                                    </div>
+                    <div class="related-products-card bg-white border rounded shadow-sm p-4">
+                        <!-- Modern Section Header -->
+                        <div class="d-flex flex-wrap align-items-center justify-content-between mb-4 pb-3 border-bottom">
+                            <div class="d-flex align-items-center">
+                                <div class="related-icon-badge mr-3">
+                                    <i class="fas fa-boxes"></i>
                                 </div>
-                                <div class="why-text">
-                                    <h4><?= htmlspecialchars($rp['name']) ?></h4>
-                                    <h5><?= format_vnd($rp['base_price']) ?></h5>
+                                <div>
+                                    <h3 class="mb-1 font-weight-bold text-dark" style="font-size: 20px;">
+                                        <?= $section_title ?>
+                                    </h3>
+                                    <p class="text-muted mb-0 small">
+                                        <i class="fas fa-check-circle text-success mr-1"></i> <?= $section_sub ?>
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center mt-3 mt-md-0">
+                                <?php if (!empty($product['category_id'])): ?>
+                                <a href="<?= BASE_URL ?>/public/shop.php?cat=<?= $product['category_id'] ?>" class="btn btn-sm btn-outline-primary font-weight-bold mr-3">
+                                    View All <i class="fas fa-chevron-right ml-1"></i>
+                                </a>
+                                <?php endif; ?>
+                                <div class="related-nav-buttons d-inline-flex">
+                                    <button type="button" class="btn btn-sm btn-light border related-owl-prev mr-1" title="Previous">
+                                        <i class="fas fa-chevron-left"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-light border related-owl-next" title="Next">
+                                        <i class="fas fa-chevron-right"></i>
+                                    </button>
                                 </div>
                             </div>
                         </div>
-                        <?php endforeach; ?>
-                    </div>
-                </div>
-            </div>
-            <?php else: ?>
-            <!-- Fallback static carousel if no related products -->
-            <div class="row my-5">
-                <div class="col-lg-12">
-                    <div class="title-all text-center">
-                        <h1>Featured Products</h1>
-                    </div>
-                    <div class="featured-products-box owl-carousel owl-theme">
-                        <?php
-                        $all_stmt = $conn->prepare("SELECT id, name, base_price, image_url FROM products WHERE status='active' AND id != ? ORDER BY RAND() LIMIT 8");
-                        $all_stmt->bind_param('i', $product_id);
-                        $all_stmt->execute();
-                        $all_res = $all_stmt->get_result();
-                        while ($fp = $all_res->fetch_assoc()):
-                        ?>
-                        <div class="item">
-                            <div class="products-single fix">
-                                <div class="box-img-hover">
-                                    <img src="<?= asset_img($fp['image_url'] ?? '') ?>"
-                                         class="img-fluid" alt="<?= htmlspecialchars($fp['name']) ?>"
-                                         onerror="this.src='<?= BASE_URL ?>/assets/images/img-pro-01.jpg'">
-                                    <div class="mask-icon">
-                                        <ul>
-                                            <li><a href="<?= BASE_URL ?>/public/shop-detail.php?id=<?= $fp['id'] ?>" data-toggle="tooltip" data-placement="right" title="View"><i class="fas fa-eye"></i></a></li>
-                                            <li><a href="#" data-toggle="tooltip" data-placement="right" title="Compare"><i class="fas fa-sync-alt"></i></a></li>
-                                            <li><a href="#" data-toggle="tooltip" data-placement="right" title="Add to Wishlist"><i class="far fa-heart"></i></a></li>
-                                        </ul>
-                                        <a href="#" class="cart add-to-cart-btn" data-id="<?= $fp['id'] ?>">Add to Cart</a>
+
+                        <!-- Owl Carousel with Unified Shopee B2B Cards -->
+                        <div class="featured-products-box owl-carousel owl-theme">
+                            <?php foreach ($display_items as $idx => $rp): 
+                                $disc = $card_discounts[$idx % count($card_discounts)];
+                                $rate = $card_ratings[$idx % count($card_ratings)];
+                                $sold = $card_solds[$idx % count($card_solds)];
+                                $old_price = $rp['base_price'] * (1 + $disc / 100);
+                                $is_mall = ($idx % 3 === 0);
+                                $unit_label = !empty($rp['box_unit']) ? $rp['box_unit'] : (!empty($rp['unit_type']) ? $rp['unit_type'] : 'Box');
+                            ?>
+                            <div class="item p-1">
+                                <div class="shopee-product-card h-100">
+                                    <?php if ($is_mall): ?>
+                                        <span class="shopee-mall-badge">MALL</span>
+                                    <?php else: ?>
+                                        <span class="shopee-favorite-badge"><i class="fas fa-check"></i> Wholesale</span>
+                                    <?php endif; ?>
+
+                                    <div class="shopee-card-img-wrap">
+                                        <span class="shopee-discount-badge">-<?= $disc ?>%</span>
+                                        <a href="<?= BASE_URL ?>/public/shop-detail.php?id=<?= $rp['id'] ?>">
+                                            <img src="<?= asset_img($rp['image_url'] ?? '') ?>"
+                                                 alt="<?= htmlspecialchars($rp['name']) ?>"
+                                                 loading="lazy"
+                                                 onerror="this.src='<?= BASE_URL ?>/assets/images/img-pro-01.jpg'">
+                                        </a>
+                                        <span class="shopee-shipping-tag"><i class="fas fa-truck-moving"></i> Freeship Xtra</span>
+                                    </div>
+
+                                    <div class="shopee-card-body">
+                                        <a href="<?= BASE_URL ?>/public/shop-detail.php?id=<?= $rp['id'] ?>" class="shopee-card-title" title="<?= htmlspecialchars($rp['name']) ?>">
+                                            <?= htmlspecialchars($rp['name']) ?>
+                                        </a>
+
+                                        <div class="shopee-tag-pill-row">
+                                            <span class="shopee-tag-pill"><i class="fas fa-box-open mr-1"></i> <?= htmlspecialchars($unit_label) ?></span>
+                                            <span class="shopee-tag-pill" style="color: #00bfa5; border-color: #00bfa5;">Canteen Grade</span>
+                                        </div>
+
+                                        <div class="shopee-price-row">
+                                            <span class="shopee-card-price"><?= format_vnd($rp['base_price']) ?></span>
+                                            <span class="shopee-card-old-price"><?= format_vnd($old_price) ?></span>
+                                        </div>
+
+                                        <div class="shopee-social-row">
+                                            <div class="shopee-rating">
+                                                <i class="fas fa-star"></i>
+                                                <span class="shopee-rating-score"><?= $rate ?></span>
+                                            </div>
+                                            <span class="shopee-sold-count"><?= (intval($rp['stock_quantity'] ?? 0) > 0) ? 'Sold ' . $sold : 'Pre-order' ?></span>
+                                        </div>
+
+                                        <div class="shopee-card-actions">
+                                            <button type="button" class="shopee-btn-add-cart add-to-cart-btn" data-id="<?= $rp['id'] ?>">
+                                                <i class="fas fa-cart-plus"></i> Add to Cart
+                                            </button>
+                                            <a href="<?= BASE_URL ?>/public/shop-detail.php?id=<?= $rp['id'] ?>" class="shopee-btn-view-detail" title="View Details">
+                                                <i class="fas fa-eye"></i>
+                                            </a>
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="why-text">
-                                    <h4><?= htmlspecialchars($fp['name']) ?></h4>
-                                    <h5><?= format_vnd($fp['base_price']) ?></h5>
-                                </div>
                             </div>
+                            <?php endforeach; ?>
                         </div>
-                        <?php endwhile; ?>
                     </div>
                 </div>
             </div>
@@ -461,12 +535,76 @@ include INCLUDES_PATH . '/footer.php';
 
 <script>
 $(document).ready(function() {
-    // Dynamic price update on unit change
+    function formatCurrency(price) {
+        return new Intl.NumberFormat('vi-VN').format(price) + ' ₫';
+    }
+
+    function showStockWarning(msg) {
+        $('#qty-stock-warning-text').text(msg);
+        $('#qty-stock-warning').removeClass('d-none');
+        $('#qty-input').addClass('is-invalid border-danger');
+        $('.add-to-cart-direct-btn').addClass('disabled').css({'pointer-events': 'none', 'opacity': '0.5'});
+    }
+
+    function hideStockWarning() {
+        $('#qty-stock-warning').addClass('d-none');
+        $('#qty-input').removeClass('is-invalid border-danger');
+        var maxQty = parseInt($('#qty-input').attr('max'), 10);
+        if (isNaN(maxQty) || maxQty > 0) {
+            $('.add-to-cart-direct-btn').removeClass('disabled').css({'pointer-events': 'auto', 'opacity': '1'});
+        }
+    }
+
+    // Dynamic price & max stock update on unit change
     $('input[name=selected_unit]').on('change', function() {
-        var price = $(this).data('price');
-        var unitName = $(this).data('unitname');
-        var formatted = new Intl.NumberFormat('vi-VN').format(price) + ' ₫';
-        $('#product-display-price').html(formatted + ' <small class="text-muted" style="font-size: 0.9rem;">/ <span id="product-display-unit-name">' + unitName + '</span></small>');
+        var selectedRadio = $(this);
+        var price = selectedRadio.data('price');
+        var unitName = selectedRadio.data('unitname');
+        var maxQty = parseInt(selectedRadio.data('max'), 10);
+        if (isNaN(maxQty)) maxQty = 9999;
+
+        $('#product-display-price').html(formatCurrency(price) + ' <small class="text-muted" style="font-size: 0.9rem;">/ <span id="product-display-unit-name">' + unitName + '</span></small>');
+        $('#max-qty-val').text(maxQty);
+        $('#max-qty-unit').text(unitName);
+        $('#qty-input').attr('max', maxQty);
+
+        hideStockWarning();
+
+        if (maxQty <= 0) {
+            $('#qty-input').val(0).prop('disabled', true);
+            showStockWarning('Sản phẩm với quy cách này hiện đã hết hàng trong kho.');
+        } else {
+            $('#qty-input').prop('disabled', false);
+            var curVal = parseInt($('#qty-input').val(), 10) || 1;
+            if (curVal > maxQty) {
+                showStockWarning('Số lượng bạn chọn (' + curVal + ') vượt quá tồn kho (Tối đa ' + maxQty + ' ' + unitName + ')!');
+            } else if (curVal < 1) {
+                $('#qty-input').val(1);
+            }
+        }
+    });
+
+    $('#qty-input').on('input change', function() {
+        var max = parseInt($(this).attr('max'), 10);
+        var val = parseInt($(this).val(), 10);
+        var unitName = $('#max-qty-unit').text();
+
+        if (!isNaN(max) && val > max) {
+            showStockWarning('Số lượng bạn nhập (' + val + ') vượt quá tồn kho (Tối đa ' + max + ' ' + unitName + ')!');
+        } else if (val <= 0 || isNaN(val)) {
+            showStockWarning('Vui lòng nhập số lượng hợp lệ lớn hơn 0.');
+        } else {
+            hideStockWarning();
+        }
+    });
+
+    $('#qty-input').on('blur', function() {
+        var max = parseInt($(this).attr('max'), 10);
+        var val = parseInt($(this).val(), 10);
+        if (isNaN(val) || val < 1) {
+            if (max > 0) $(this).val(1);
+            hideStockWarning();
+        }
     });
 
     $('.add-to-cart-direct-btn').on('click', function(e) {
@@ -479,16 +617,36 @@ $(document).ready(function() {
         }
 
         var productId = $(this).data('id');
-        var qty = $('#qty-input').val() || 1;
+        var qty = parseInt($('#qty-input').val(), 10) || 1;
+        var maxVal = parseInt($('#qty-input').attr('max'), 10);
         var selectedUnit = $('input[name=selected_unit]:checked').val() || 'box';
+        var unitName = $('#max-qty-unit').text();
         
+        if (qty <= 0) {
+            showStockWarning('Vui lòng nhập số lượng hợp lệ lớn hơn 0.');
+            $('#qty-input').focus();
+            return;
+        }
+        if (!isNaN(maxVal) && qty > maxVal) {
+            showStockWarning('Số lượng yêu cầu (' + qty + ') vượt quá số lượng trong kho (' + maxVal + ' ' + unitName + ')!');
+            $('#qty-input').focus();
+            return;
+        }
+
+        hideStockWarning();
+
+        var $btn = $(this);
+        $btn.addClass('disabled').css('pointer-events', 'none');
+
         $.ajax({
             url: '<?= BASE_URL ?>/public/cart.php',
             type: 'POST',
             data: { action: 'add', id: productId, qty: qty, unit: selectedUnit },
             dataType: 'json',
             success: function(response) {
+                $btn.removeClass('disabled').css('pointer-events', 'auto');
                 if (response.status === 'success') {
+                    hideStockWarning();
                     var toast = $('#shopeeToast');
                     toast.addClass('show');
                     setTimeout(function() {
@@ -500,10 +658,29 @@ $(document).ready(function() {
                         $('.cart-list').html(response.cart_html);
                     }
                 } else {
-                    alert(response.message || 'Error adding to cart');
+                    showStockWarning(response.message || 'Lỗi thêm vào giỏ hàng');
                 }
+            },
+            error: function(xhr) {
+                $btn.removeClass('disabled').css('pointer-events', 'auto');
+                var msg = 'Lỗi kết nối máy chủ.';
+                try {
+                    var err = JSON.parse(xhr.responseText);
+                    if (err && err.message) msg = err.message;
+                } catch(e) {}
+                showStockWarning(msg);
             }
         });
+    });
+
+    // Custom Related Products Owl Carousel Controls
+    $('.related-owl-prev').on('click', function(e) {
+        e.preventDefault();
+        $('.featured-products-box').trigger('prev.owl.carousel');
+    });
+    $('.related-owl-next').on('click', function(e) {
+        e.preventDefault();
+        $('.featured-products-box').trigger('next.owl.carousel');
     });
 });
 </script>

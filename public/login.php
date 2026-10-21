@@ -63,11 +63,11 @@ if (isset($_GET['token']) && !empty($_GET['token'])) {
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $email    = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $login_input = trim($_POST['email'] ?? '');
+    $password    = $_POST['password'] ?? '';
 
-    if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $errors[] = 'Please enter a valid email address.';
+    if (empty($login_input)) {
+        $errors[] = 'Please enter your email or username.';
     }
     if (empty($password)) {
         $errors[] = 'Please enter your password.';
@@ -75,36 +75,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (empty($errors)) {
         $conn = getDbConnection();
-        $stmt = $conn->prepare("SELECT id, username, password, role, status FROM users WHERE email = ?");
-        $stmt->bind_param('s', $email);
+        $stmt = $conn->prepare("SELECT id, username, password, role, status FROM users WHERE email = ? OR username = ? LIMIT 1");
+        $stmt->bind_param('ss', $login_input, $login_input);
         $stmt->execute();
         $stmt->store_result();
         if ($stmt->num_rows === 1) {
             $stmt->bind_result($id, $name, $hash, $role, $status);
             $stmt->fetch();
             if (password_verify($password, $hash)) {
-                $_SESSION['user_id']   = $id;
-                $_SESSION['user_name'] = $name;
-                $_SESSION['role']      = $role;
-                $_SESSION['status']    = $status;
+                if ($status === 'rejected') {
+                    $errors[] = 'Your account has been rejected or disabled. Please contact Hotline 09 730 25 730.';
+                } else {
+                    $_SESSION['user_id']   = $id;
+                    $_SESSION['user_name'] = $name;
+                    $_SESSION['role']      = $role;
+                    $_SESSION['status']    = $status;
 
-                $target = $_REQUEST['redirect'] ?? '';
-                if (!empty($target) && (strpos($target, BASE_URL) === 0 || (strpos($target, '/') === 0 && strpos($target, '//') !== 0))) {
-                    header('Location: ' . $target);
+                    $target = $_REQUEST['redirect'] ?? '';
+                    if (!empty($target) && (strpos($target, BASE_URL) === 0 || (strpos($target, '/') === 0 && strpos($target, '//') !== 0))) {
+                        header('Location: ' . $target);
+                        exit;
+                    }
+
+                    if ($role === 'admin') {
+                        header('Location: ../admin/dashboard.php');
+                    } else {
+                        header('Location: ../index.php');
+                    }
                     exit;
                 }
-
-                if ($role === 'admin') {
-                    header('Location: ../admin/dashboard.php');
-                } else {
-                    header('Location: ../index.php');
-                }
-                exit;
             } else {
                 $errors[] = 'Incorrect password.';
             }
         } else {
-            $errors[] = 'No account found with that email.';
+            $errors[] = 'No account found with that email or username.';
         }
         $stmt->close();
         $conn->close();
@@ -167,8 +171,8 @@ include INCLUDES_PATH . '/header.php';
                                 <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect) ?>">
                             <?php endif; ?>
                             <div class="form-group">
-                                <label for="login-email"><i class="fa fa-envelope"></i> Email</label>
-                                <input type="email" class="form-control" id="login-email" name="email" placeholder="Enter your email" required value="<?= htmlspecialchars($_POST['email'] ?? '') ?>">
+                                <label for="login-email"><i class="fa fa-user"></i> Email or Username</label>
+                                <input type="text" class="form-control" id="login-email" name="email" placeholder="Enter your email or username (e.g. admin, tuanan)" required value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" autocomplete="username">
                             </div>
                             <div class="form-group">
                                 <label for="login-password"><i class="fa fa-lock"></i> Password</label>

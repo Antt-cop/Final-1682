@@ -27,6 +27,17 @@ if (empty($_SESSION['cart'])) {
 
 // Get cart items and calculate total using packaging helper
 $resolved_cart = resolve_cart_items($_SESSION['cart'], $conn);
+
+// Guard: Disallow checkout if any item in cart exceeds warehouse stock or is invalid
+if (!empty($resolved_cart['has_stock_error'])) {
+    $err_details = !empty($resolved_cart['stock_error_messages']) 
+        ? implode(' ', $resolved_cart['stock_error_messages']) 
+        : 'Một hoặc nhiều sản phẩm trong giỏ hàng đã vượt quá số lượng tồn kho khả dụng.';
+    $_SESSION['error'] = 'Không thể thanh toán: ' . $err_details . ' Vui lòng điều chỉnh lại giỏ hàng.';
+    header("Location: " . BASE_URL . "/public/cart.php");
+    exit;
+}
+
 $cart_items    = $resolved_cart['items'];
 $sub_total     = $resolved_cart['sub_total'];
 $bulk_discount = $resolved_cart['bulk_discount'];
@@ -49,9 +60,9 @@ $fulfillment_mode = $_POST['fulfillment_mode'] ?? 'standard';
 $batch_id = !empty($_POST['batch_id']) ? intval($_POST['batch_id']) : null;
 $user_id = $_SESSION['user_id'];
 
-// Validation
+// Strict validation of address and recipient fields
 if (empty($address) || empty($province_name) || empty($district_name) || empty($ward_name)) {
-    $_SESSION['error'] = 'Please enter a complete delivery address.';
+    $_SESSION['error'] = 'Vui lòng cung cấp đầy đủ thông tin địa chỉ giao hàng.';
     header("Location: " . BASE_URL . "/public/checkout.php");
     exit;
 }
@@ -108,6 +119,38 @@ $full_shipping_address = $address . ', ' . $ward_name . ', ' . $district_name . 
 
 $conn->begin_transaction();
 try {
+    // 0. ATOMIC STOCK PRE-CHECK UNDER ROW LOCK: Guarantee sufficient inventory right now
+    $prod_needed_base = [];
+    foreach ($cart_items as $item) {
+        $p_id = intval($item['id']);
+        $qty = intval($item['cart_qty']);
+        $unit_ratio = max(1, intval($item['unit_ratio'] ?? 1));
+        $prod_needed_base[$p_id] = ($prod_needed_base[$p_id] ?? 0) + ($qty * $unit_ratio);
+    }
+
+    foreach ($prod_needed_base as $p_id => $total_base_needed) {
+        $stmt_lock = $conn->prepare("SELECT id, name, stock_quantity, storage_type, status, approval_status, unit_type FROM products WHERE id = ? FOR UPDATE");
+        $stmt_lock->bind_param("i", $p_id);
+        $stmt_lock->execute();
+        $res_lock = $stmt_lock->get_result();
+        $db_prod = $res_lock->fetch_assoc();
+        $stmt_lock->close();
+
+        if (!$db_prod) {
+            throw new Exception("Sản phẩm ID #$p_id không tồn tại trong hệ thống.");
+        }
+        if ($db_prod['status'] !== 'active' || $db_prod['approval_status'] !== 'approved') {
+            throw new Exception("Sản phẩm '{$db_prod['name']}' hiện đã ngừng kinh doanh.");
+        }
+        if (!isset($db_prod['storage_type']) || $db_prod['storage_type'] !== 'non_storable') {
+            $cur_stock = max(0, intval($db_prod['stock_quantity']));
+            if ($cur_stock < $total_base_needed) {
+                $u_name = $db_prod['unit_type'] ?? 'đơn vị';
+                throw new Exception("Sản phẩm '{$db_prod['name']}' không đủ tồn kho (Yêu cầu {$total_base_needed} {$u_name}, kho hiện chỉ còn {$cur_stock} {$u_name}).");
+            }
+        }
+    }
+
     // 1. Insert into orders with B2B fulfillment and credit columns
     $stmt = $conn->prepare("INSERT INTO orders 
         (user_id, total_amount, status, order_type, payment_method, payment_status, payment_mode, deposit_amount, batch_id, is_urgent, shipping_address, to_district_id, to_ward_code, created_at) 
@@ -129,9 +172,9 @@ try {
     $stmt->execute();
     $order_id = $stmt->insert_id;
 
-    // 2. Insert into order_items & deduct stock in base units
+    // 2. Insert into order_items & deduct stock in base units with atomic check
     $stmt_item = $conn->prepare("INSERT INTO order_items (order_id, product_id, quantity, unit_name, unit_ratio, price_per_unit, total_price) VALUES (?, ?, ?, ?, ?, ?, ?)");
-    $stmt_stock = $conn->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ?");
+    $stmt_stock = $conn->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ? AND (stock_quantity >= ? OR storage_type = 'non_storable')");
 
     foreach ($cart_items as $item) {
         $p_id = $item['id'];
@@ -145,8 +188,12 @@ try {
         $stmt_item->bind_param("iiisidd", $order_id, $p_id, $qty, $unit_name, $unit_ratio, $price, $total_price);
         $stmt_item->execute();
 
-        $stmt_stock->bind_param("ii", $stock_deduct, $p_id);
+        $stmt_stock->bind_param("iii", $stock_deduct, $p_id, $stock_deduct);
         $stmt_stock->execute();
+
+        if ($stmt_stock->affected_rows <= 0 && (!isset($item['storage_type']) || $item['storage_type'] !== 'non_storable')) {
+            throw new Exception("Không thể cập nhật trừ kho cho sản phẩm '{$item['name']}'. Vui lòng thử lại.");
+        }
     }
 
 

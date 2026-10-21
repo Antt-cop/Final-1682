@@ -65,8 +65,31 @@
         }
     };
 
+    function scrollToProducts() {
+        var $target = $('#dailyDiscoverSection');
+        if (!$target.length) {
+            $target = $('#productGridContainer');
+        }
+        if ($target.length) {
+            $('html, body').stop().animate({
+                scrollTop: Math.max(0, $target.offset().top - 80)
+            }, 700);
+        }
+    }
+
     $(document).ready(function() {
         initImageSearchEvents();
+
+        // Automatically roll down to products if page loaded with search or #dailyDiscoverSection
+        var urlParams = new URLSearchParams(window.location.search);
+        var hasSearch = urlParams.has('search') && urlParams.get('search').trim() !== '';
+        var hasHash = (window.location.hash === '#dailyDiscoverSection');
+
+        if (hasSearch || hasHash) {
+            setTimeout(function() {
+                scrollToProducts();
+            }, 350);
+        }
     });
 
     function initImageSearchEvents() {
@@ -174,6 +197,41 @@
         $('#btnSearchAnother, #btnTryAgain').on('click', function(e) {
             e.preventDefault();
             resetModalState();
+        });
+
+        // Click on "View all results" button (Show kết quả)
+        $(document).on('click', '#btnViewAllResults', function(e) {
+            e.preventDefault();
+            var href = $(this).attr('href');
+            var keyword = $('#aiBtnKeyword').text().trim();
+            if (!href || href === '#' || !keyword) return;
+
+            if (href.indexOf('#dailyDiscoverSection') === -1) {
+                href += '#dailyDiscoverSection';
+            }
+
+            // Sync keyword to search input
+            $('input[name="search"], .shopee-search-input').val(keyword);
+
+            // Hide the modal first
+            $('#imageSearchModal').modal('hide');
+
+            var isHomePage = (window.location.pathname === baseUrl + '/' || 
+                              window.location.pathname === baseUrl + '/index.php' ||
+                              window.location.pathname.endsWith('/index.php') ||
+                              window.location.pathname.endsWith('/'));
+
+            var currentSearch = (new URLSearchParams(window.location.search)).get('search') || '';
+
+            if (isHomePage && currentSearch.toLowerCase() === keyword.toLowerCase()) {
+                // Already on the same search page, roll down immediately
+                scrollToProducts();
+            } else {
+                // Navigate to search results with anchor
+                setTimeout(function() {
+                    window.location.href = href;
+                }, 180);
+            }
         });
     }
 
@@ -345,6 +403,9 @@
         var keywordForSearch = ai.primary_keyword || ai.vietnamese_name || '';
         $('#aiBtnKeyword').text(keywordForSearch);
         var searchUrl = data.search_url || (baseUrl + '/index.php?search=' + encodeURIComponent(keywordForSearch));
+        if (searchUrl.indexOf('#dailyDiscoverSection') === -1) {
+            searchUrl += '#dailyDiscoverSection';
+        }
         $('#btnViewAllResults').attr('href', searchUrl);
 
         var products = data.matched_products || [];

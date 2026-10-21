@@ -64,6 +64,16 @@ if ($action === 'get_details') {
     }
     $order['logs'] = $logs;
     
+    // Get latest dispute if any
+    $dispute_res = $conn->query("
+        SELECT d.*, u.username as reported_by
+        FROM order_disputes d
+        LEFT JOIN users u ON d.user_id = u.id
+        WHERE d.order_id = $order_id
+        ORDER BY d.id DESC LIMIT 1
+    ");
+    $order['dispute'] = ($dispute_res && $dispute_res->num_rows > 0) ? $dispute_res->fetch_assoc() : null;
+
     echo json_encode(['status' => 'success', 'data' => $order]);
     exit;
 }
@@ -120,6 +130,14 @@ if ($action === 'update_status') {
 
         }
         $conn->commit();
+
+        // If moved to shipped, send delivery notification email
+        if ($new_status === 'shipped') {
+            require_once ROOT_PATH . '/app/services/NotificationService.php';
+            $notifService = new \App\Services\NotificationService($conn);
+            $notifService->sendOrderDeliveringEmail($order_id);
+        }
+
         echo json_encode(['status' => 'success']);
     } catch (Exception $e) {
         $conn->rollback();
@@ -310,6 +328,12 @@ if ($action === 'push_ghn') {
             $log->execute();
 
             $conn->commit();
+
+            // Send notification email when pushed to GHN
+            require_once ROOT_PATH . '/app/services/NotificationService.php';
+            $notifService = new \App\Services\NotificationService($conn);
+            $notifService->sendOrderDeliveringEmail($order_id);
+
             echo json_encode(['status' => 'success', 'tracking_code' => $tracking_code, 'ghn_fee' => $ghn_fee]);
         } catch (Exception $e) {
             $conn->rollback();
@@ -325,6 +349,19 @@ if ($action === 'push_ghn') {
         }
         echo json_encode(['status' => 'error', 'message' => $error_msg]);
     }
+    exit;
+}
+
+if ($action === 'resend_delivery_email') {
+    $order_id = intval($_POST['id'] ?? 0);
+    if ($order_id <= 0) {
+        echo json_encode(['status' => 'error', 'message' => 'Invalid order ID']);
+        exit;
+    }
+    require_once ROOT_PATH . '/app/services/NotificationService.php';
+    $notifService = new \App\Services\NotificationService($conn);
+    $res = $notifService->sendOrderDeliveringEmail($order_id, true);
+    echo json_encode($res);
     exit;
 }
 

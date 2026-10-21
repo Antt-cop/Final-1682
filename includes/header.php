@@ -47,8 +47,11 @@ if (!empty($_SESSION['cart'])) {
     <meta name="description" content="">
     <meta name="author" content="">
     <!-- Site Icons -->
-    <link rel="shortcut icon" href="<?= BASE_URL ?>/assets/images/favicon.ico" type="image/x-icon">
-    <link rel="apple-touch-icon" href="<?= BASE_URL ?>/assets/images/apple-touch-icon.png">
+    <link rel="icon" type="image/svg+xml" href="<?= BASE_URL ?>/assets/images/favicon.svg?v=2">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>/assets/images/favicon-32x32.png?v=2">
+    <link rel="icon" type="image/png" sizes="16x16" href="<?= BASE_URL ?>/assets/images/favicon-16x16.png?v=2">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= BASE_URL ?>/assets/images/apple-touch-icon.png?v=2">
+    <link rel="shortcut icon" href="<?= BASE_URL ?>/assets/images/favicon.ico?v=2" type="image/x-icon">
     <!-- Bootstrap CSS -->
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/bootstrap.min.css">
     <!-- Site CSS -->
@@ -131,7 +134,6 @@ if (!empty($_SESSION['cart'])) {
                 <div class="collapse navbar-collapse" id="navbar-menu">
                     <ul class="nav navbar-nav ml-auto" data-in="fadeInDown" data-out="fadeOutUp">
                         <li class="nav-item<?php echo ($page_name == 'home') ? ' active' : ''; ?>"><a class="nav-link" href="<?= BASE_URL ?>/index.php">Home</a></li>
-                        <li class="nav-item<?php echo ($page_name == 'shop') ? ' active' : ''; ?>"><a class="nav-link" href="<?= BASE_URL ?>/public/shop.php">Shop</a></li>
                         <li class="nav-item<?php echo ($page_name == 'about') ? ' active' : ''; ?>"><a class="nav-link" href="<?= BASE_URL ?>/public/about.php">About Us</a></li>
                         <li class="nav-item<?php echo ($page_name == 'contact') ? ' active' : ''; ?>"><a class="nav-link" href="<?= BASE_URL ?>/public/contact-us.php">Contact Us</a></li>
                         <?php if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin'): ?>
@@ -188,7 +190,7 @@ if (!empty($_SESSION['cart'])) {
     <!-- Start Top Search -->
     <div class="top-search">
         <div class="container">
-            <form method="GET" action="<?= BASE_URL ?>/index.php">
+            <form method="GET" action="<?= BASE_URL ?>/index.php#dailyDiscoverSection">
                 <div class="input-group">
                     <span class="input-group-addon"><button type="submit" style="background:none;border:none;padding:0;cursor:pointer;"><i class="fa fa-search"></i></button></span>
                     <input type="text" name="search" class="form-control" placeholder="Search" value="<?= htmlspecialchars($_GET['search'] ?? '') ?>">

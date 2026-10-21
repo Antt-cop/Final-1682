@@ -115,7 +115,7 @@ $flash_sale_items = array_slice($raw_products, 0, 6);
      ========================================================================= -->
 <div class="shopee-search-wrapper">
     <div class="container">
-        <form method="GET" action="<?= BASE_URL ?>/index.php" class="shopee-search-form">
+        <form method="GET" action="<?= BASE_URL ?>/index.php#dailyDiscoverSection" class="shopee-search-form">
             <div class="shopee-search-box">
                 <input type="text" name="search" class="shopee-search-input" 
                        placeholder="Free shipping on bulk orders - Search wholesale beverages, canned foods, instant noodles, sausages..." 
@@ -132,14 +132,14 @@ $flash_sale_items = array_slice($raw_products, 0, 6);
         </form>
         <div class="shopee-trending-tags">
             <span class="text-white-50 mr-1" style="font-size: 12px;"><i class="fas fa-fire mr-1" style="color: #ffd839;"></i> Trending:</span>
-            <a href="<?= BASE_URL ?>/index.php?search=Hao+Hao">Hao Hao Noodles</a>
-            <a href="<?= BASE_URL ?>/index.php?search=Coca">Coca-Cola 320ml</a>
-            <a href="<?= BASE_URL ?>/index.php?search=Green+Tea">Green Tea 500ml</a>
-            <a href="<?= BASE_URL ?>/index.php?search=Tuna">Canned Tuna</a>
-            <a href="<?= BASE_URL ?>/index.php?search=Sausage">Duc Viet Sausage</a>
-            <a href="<?= BASE_URL ?>/index.php?search=ST25">ST25 Rice 5kg</a>
-            <a href="<?= BASE_URL ?>/index.php?search=Pepsi">Pepsi 320ml</a>
-            <a href="<?= BASE_URL ?>/index.php?cat=1">Wholesale Drinks</a>
+            <a href="<?= BASE_URL ?>/index.php?search=Hao+Hao#dailyDiscoverSection">Hao Hao Noodles</a>
+            <a href="<?= BASE_URL ?>/index.php?search=Coca#dailyDiscoverSection">Coca-Cola 320ml</a>
+            <a href="<?= BASE_URL ?>/index.php?search=Green+Tea#dailyDiscoverSection">Green Tea 500ml</a>
+            <a href="<?= BASE_URL ?>/index.php?search=Tuna#dailyDiscoverSection">Canned Tuna</a>
+            <a href="<?= BASE_URL ?>/index.php?search=Sausage#dailyDiscoverSection">Duc Viet Sausage</a>
+            <a href="<?= BASE_URL ?>/index.php?search=ST25#dailyDiscoverSection">ST25 Rice 5kg</a>
+            <a href="<?= BASE_URL ?>/index.php?search=Pepsi#dailyDiscoverSection">Pepsi 320ml</a>
+            <a href="<?= BASE_URL ?>/index.php?cat=1#dailyDiscoverSection">Wholesale Drinks</a>
         </div>
     </div>
 </div>
@@ -385,6 +385,23 @@ $flash_sale_items = array_slice($raw_products, 0, 6);
          6. DAILY DISCOVER (PRODUCT FEED)
          ========================================================================= -->
     <div class="shopee-daily-discover" id="dailyDiscoverSection">
+        <?php if (!empty($search_query)): ?>
+        <div class="alert alert-light border shadow-sm mb-3 d-flex align-items-center justify-content-between p-3" style="background: #f0f7ff; border-color: #bfdbfe !important; border-radius: 8px;">
+            <div class="d-flex align-items-center">
+                <i class="fas fa-search text-primary fa-lg mr-3"></i>
+                <div>
+                    <h6 class="mb-0 font-weight-bold text-dark">
+                        Kết quả tìm kiếm cho: "<span class="text-primary"><?= htmlspecialchars($search_query) ?></span>"
+                    </h6>
+                    <small class="text-muted">Tìm thấy <strong><?= count($products) ?></strong> sản phẩm bán sỉ phù hợp</small>
+                </div>
+            </div>
+            <a href="<?= BASE_URL ?>/index.php#dailyDiscoverSection" class="btn btn-sm btn-outline-secondary font-weight-bold">
+                <i class="fas fa-times mr-1"></i> Bỏ lọc tìm kiếm
+            </a>
+        </div>
+        <?php endif; ?>
+
         <!-- Sticky Tab Navigation -->
         <div class="shopee-tab-nav">
             <a href="<?= BASE_URL ?>/index.php#dailyDiscoverSection" 

@@ -472,7 +472,6 @@
     z-index: 9999 !important;
     width: 48px !important;
     height: 48px !important;
-    text-align: center !important;
     background: linear-gradient(135deg, #1084f7, #0b74e5) !important;
     color: #ffffff !important;
     border-radius: 50% !important;
@@ -482,7 +481,15 @@
     border: 2px solid #ffffff !important;
     text-decoration: none !important;
     padding: 0 !important;
-    line-height: 44px !important;
+    margin: 0 !important;
+    line-height: 1 !important;
+}
+
+#back-to-top[style*="display: block"],
+#back-to-top[style*="display: inline"] {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
 }
 
 #back-to-top:hover {
@@ -495,12 +502,20 @@
 #back-to-top i {
     color: #ffffff !important;
     font-size: 18px !important;
-    line-height: 44px !important;
-    display: inline-block !important;
+    line-height: 1 !important;
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     transition: transform 0.2s ease !important;
 }
 
 #back-to-top:hover i {
-    transform: translateY(-2px) !important;
+    transform: translate(-50%, calc(-50% - 3px)) !important;
 }
 

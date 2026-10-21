@@ -77,6 +77,32 @@ if ($conv_with > 0) {
     $other_user = $ou_stmt->get_result()->fetch_assoc();
 }
 
+// Fetch my dispute tickets
+$tab = $_GET['tab'] ?? 'messages';
+$my_disputes = [];
+$chk_d = $conn->query("SHOW TABLES LIKE 'order_disputes'");
+if ($chk_d && $chk_d->num_rows > 0) {
+    $d_stmt = $conn->prepare("
+        SELECT d.*, o.total_amount, o.order_type, o.batch_id
+        FROM order_disputes d
+        JOIN orders o ON o.id = d.order_id
+        WHERE d.user_id = ?
+        ORDER BY d.created_at DESC
+    ");
+    $d_stmt->bind_param("i", $user_id);
+    $d_stmt->execute();
+    $d_res = $d_stmt->get_result();
+    while ($r = $d_res->fetch_assoc()) $my_disputes[] = $r;
+    $d_stmt->close();
+}
+
+$issue_labels = [
+    'missing_items' => 'Thiếu sản phẩm / Thiếu số lượng thùng/kiện',
+    'damaged_goods' => 'Hàng hóa bị móp méo / Hư hại bao bì',
+    'wrong_items'   => 'Giao sai sản phẩm / Sai quy cách so với đơn',
+    'other'         => 'Vấn đề phát sinh khác'
+];
+
 include INCLUDES_PATH . '/header.php';
 ?>
 
@@ -85,10 +111,11 @@ include INCLUDES_PATH . '/header.php';
         <div class="container">
             <div class="row">
                 <div class="col-lg-12">
-                    <h2>My Messages</h2>
+                    <h2>Trung Tâm Tin Nhắn & Khiếu Nại B2B</h2>
                     <ul class="breadcrumb">
-                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/index.php">Home</a></li>
-                        <li class="breadcrumb-item active">Messages</li>
+                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/index.php">Trang chủ</a></li>
+                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/public/my-account.php">Tài khoản</a></li>
+                        <li class="breadcrumb-item active">Hỗ trợ & Khiếu nại</li>
                     </ul>
                 </div>
             </div>
@@ -96,7 +123,159 @@ include INCLUDES_PATH . '/header.php';
     </div>
 
     <div class="container my-5">
-        <div class="row" style="min-height: 500px;">
+        <!-- Support Navigation Tabs -->
+        <ul class="nav nav-pills mb-4" id="supportTabs">
+            <li class="nav-item">
+                <a class="nav-link <?= $tab !== 'tickets' ? 'active bg-success font-weight-bold shadow-sm' : 'text-dark bg-white border' ?>" href="messages.php">
+                    <i class="fas fa-comments mr-2"></i> Tin nhắn trao đổi
+                </a>
+            </li>
+            <li class="nav-item ml-2">
+                <a class="nav-link <?= $tab === 'tickets' ? 'active bg-warning text-dark font-weight-bold shadow-sm' : 'text-dark bg-white border' ?>" href="messages.php?tab=tickets">
+                    <i class="fas fa-exclamation-triangle mr-2 text-warning"></i> Phiếu khiếu nại đợt giao (Tickets)
+                    <?php if (count($my_disputes) > 0): ?>
+                        <span class="badge badge-dark ml-1"><?= count($my_disputes) ?></span>
+                    <?php endif; ?>
+                </a>
+            </li>
+        </ul>
+
+        <?php if ($tab === 'tickets'): ?>
+            <!-- DISPUTE TICKETS VIEW -->
+            <div class="card shadow-sm border-0 rounded-lg">
+                <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+                    <h5 class="m-0 font-weight-bold text-dark">
+                        <i class="fas fa-ticket-alt text-warning mr-2"></i> Danh Sách Phiếu Khiếu Nại & Báo Thiếu Hàng (<?= count($my_disputes) ?>)
+                    </h5>
+                    <a href="tracking.php" class="btn btn-sm btn-outline-success font-weight-bold">
+                        <i class="fas fa-truck mr-1"></i> Đến trang Theo dõi đơn hàng
+                    </a>
+                </div>
+                <div class="card-body p-0">
+                    <?php if (empty($my_disputes)): ?>
+                        <div class="p-5 text-center text-muted">
+                            <i class="fas fa-check-circle text-success fa-3x mb-3"></i>
+                            <h5>Quý khách chưa gửi phiếu khiếu nại nào</h5>
+                            <p class="small text-muted">Nếu đơn hàng nhận được có sai lệch số lượng hoặc hàng móp méo, quý khách có thể gửi báo cáo tại trang <a href="tracking.php">Theo dõi đơn hàng</a>.</p>
+                        </div>
+                    <?php else: ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0 align-middle">
+                                <thead class="bg-light">
+                                    <tr>
+                                        <th>Mã Phiếu</th>
+                                        <th>Đơn Hàng</th>
+                                        <th>Sự Cố</th>
+                                        <th>Bằng Chứng</th>
+                                        <th>Trạng Thái</th>
+                                        <th>Phương Án Giải Quyết Của Kho</th>
+                                        <th>Thời Gian</th>
+                                        <th class="text-center">Thao Tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($my_disputes as $disp): ?>
+                                        <?php 
+                                             $st_badge = 'secondary';
+                                             $st_text  = 'Chờ tiếp nhận';
+                                             if ($disp['status'] === 'pending') { $st_badge = 'warning text-dark'; $st_text = 'Chờ kho đối soát'; }
+                                             elseif ($disp['status'] === 'resolved_redeliver') { $st_badge = 'info'; $st_text = 'Đã duyệt giao bù'; }
+                                             elseif ($disp['status'] === 'resolved_credit') { $st_badge = 'success'; $st_text = 'Đã khấu trừ công nợ'; }
+                                             elseif ($disp['status'] === 'rejected') { $st_badge = 'danger'; $st_text = 'Đã từ chối'; }
+                                        ?>
+                                        <tr>
+                                            <td><strong>#DISP-<?= str_pad($disp['id'], 4, '0', STR_PAD_LEFT) ?></strong></td>
+                                            <td>
+                                                <a href="tracking.php" class="font-weight-bold text-primary">
+                                                    #<?= str_pad($disp['order_id'], 5, '0', STR_PAD_LEFT) ?>
+                                                </a>
+                                            </td>
+                                            <td>
+                                                <span class="badge badge-light border text-dark font-weight-bold">
+                                                    <?= htmlspecialchars($issue_labels[$disp['issue_type']] ?? $disp['issue_type']) ?>
+                                                </span>
+                                                <div class="small text-muted mt-1" style="max-width: 240px;">
+                                                    <?= htmlspecialchars($disp['details']) ?>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <?php if (!empty($disp['evidence_image'])): ?>
+                                                    <a href="<?= BASE_URL ?>/<?= htmlspecialchars($disp['evidence_image']) ?>" target="_blank" title="Xem ảnh">
+                                                        <img src="<?= BASE_URL ?>/<?= htmlspecialchars($disp['evidence_image']) ?>" 
+                                                             class="rounded border shadow-sm" 
+                                                             style="width: 45px; height: 45px; object-fit: cover;" 
+                                                             alt="Chứng từ">
+                                                    </a>
+                                                <?php else: ?>
+                                                    <span class="text-muted small">Không đính kèm</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td>
+                                                <span class="badge badge-<?= $st_badge ?> px-2 py-1">
+                                                    <?= $st_text ?>
+                                                </span>
+                                            </td>
+                                            <td>
+                                                <?php if ($disp['status'] === 'pending'): ?>
+                                                    <small class="text-muted"><i class="fas fa-spinner fa-spin mr-1"></i> Kho đang đối soát biên bản xe tải...</small>
+                                                <?php elseif ($disp['status'] === 'resolved_redeliver'): ?>
+                                                    <div class="small text-info font-weight-bold">
+                                                        <i class="fas fa-truck mr-1"></i> Lịch giao bù: <?= date('d/m/Y', strtotime($disp['redelivery_date'])) ?>
+                                                    </div>
+                                                    <small class="text-muted"><?= htmlspecialchars($disp['resolution_note']) ?></small>
+                                                <?php elseif ($disp['status'] === 'resolved_credit'): ?>
+                                                    <div class="small text-success font-weight-bold">
+                                                        <i class="fas fa-check-circle mr-1"></i> Giảm trừ: -<?= format_vnd($disp['deduction_amount']) ?>
+                                                    </div>
+                                                    <small class="text-muted"><?= htmlspecialchars($disp['resolution_note'] ?: 'Đã cập nhật vào công nợ') ?></small>
+                                                <?php elseif ($disp['status'] === 'rejected'): ?>
+                                                    <div class="small text-danger font-weight-bold">
+                                                        <i class="fas fa-times mr-1"></i> Không được duyệt
+                                                    </div>
+                                                    <small class="text-muted"><?= htmlspecialchars($disp['resolution_note']) ?></small>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td><small class="text-muted"><?= date('d/m/Y H:i', strtotime($disp['created_at'])) ?></small></td>
+                                            <td class="text-center">
+                                                <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" 
+                                                        onclick='openCustomerTicketModal(<?= htmlspecialchars(json_encode($disp), ENT_QUOTES, "UTF-8") ?>)'>
+                                                    <i class="fas fa-eye mr-1"></i> Chi tiết
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+
+            <!-- Customer Ticket Detail Modal -->
+            <div class="modal fade" id="customerTicketModal" tabindex="-1" role="dialog" aria-hidden="true">
+                <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+                    <div class="modal-content" style="border-radius:12px; overflow:hidden;">
+                        <div class="modal-header bg-dark text-white">
+                            <h5 class="modal-title font-weight-bold">
+                                <i class="fas fa-ticket-alt mr-2 text-warning"></i> Chi Tiết Phiếu Khiếu Nại <span id="ctm-ticket-code"></span>
+                            </h5>
+                            <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+                        </div>
+                        <div class="modal-body" id="ctm-body">
+                            <!-- Populated dynamically via JS -->
+                        </div>
+                        <div class="modal-footer bg-light d-flex justify-content-between">
+                            <a href="messages.php?with=1" class="btn btn-outline-success font-weight-bold">
+                                <i class="fas fa-comments mr-1"></i> Nhắn Tin Trao Đổi Với Kho
+                            </a>
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Đóng</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php else: ?>
+            <!-- CONVERSATIONS VIEW -->
+            <div class="row" style="min-height: 500px;">
 
             <!-- Conversation List -->
             <div class="col-md-4 border-right pr-0">
@@ -198,6 +377,7 @@ include INCLUDES_PATH . '/header.php';
             </div>
 
         </div>
+        <?php endif; ?>
     </div>
 
 <?php include INCLUDES_PATH . '/footer.php'; ?>
@@ -231,4 +411,86 @@ $('#reply-form').on('submit', function(e) {
         }
     });
 });
+
+function openCustomerTicketModal(disp) {
+    $('#ctm-ticket-code').text('#DISP-' + String(disp.id).padStart(4, '0'));
+    var issueLabels = <?= json_encode($issue_labels) ?>;
+    var issueName = issueLabels[disp.issue_type] || disp.issue_type;
+    
+    var stBadge = 'secondary';
+    var stText = 'Chờ tiếp nhận';
+    if (disp.status === 'pending') { stBadge = 'warning text-dark'; stText = 'Đang Chờ Kho Đối Soát'; }
+    else if (disp.status === 'resolved_redeliver') { stBadge = 'info'; stText = 'Kho Đã Duyệt Giao Bù Hàng'; }
+    else if (disp.status === 'resolved_credit') { stBadge = 'success'; stText = 'Kho Đã Khấu Trừ Công Nợ'; }
+    else if (disp.status === 'rejected') { stBadge = 'danger'; stText = 'Kho Đã Từ Chối Yêu Cầu'; }
+
+    var html = '';
+    html += '<div class="row mb-3">';
+    html += '<div class="col-md-6 mb-2">';
+    html += '<div class="p-3 bg-light rounded border h-100">';
+    html += '<small class="text-muted d-block font-weight-bold">MÃ ĐƠN HÀNG LIÊN QUAN</small>';
+    html += '<h5 class="font-weight-bold text-primary mb-1">#' + String(disp.order_id).padStart(5, '0') + '</h5>';
+    html += '<small class="text-muted">Ngày gửi khiếu nại: ' + new Date(disp.created_at).toLocaleString('vi-VN') + '</small>';
+    html += '</div></div>';
+
+    html += '<div class="col-md-6 mb-2">';
+    html += '<div class="p-3 bg-light rounded border h-100">';
+    html += '<small class="text-muted d-block font-weight-bold">TIẾN ĐỘ XỬ LÝ CỦA KHO</small>';
+    html += '<span class="badge badge-' + stBadge + ' px-3 py-2 font-weight-bold" style="font-size:13px;">' + stText + '</span>';
+    html += '<div class="small text-muted mt-1">' + (disp.resolved_at ? ('Đã xử lý lúc: ' + new Date(disp.resolved_at).toLocaleString('vi-VN')) : 'Đang trong quy trình đối soát xe tải') + '</div>';
+    html += '</div></div></div>';
+
+    // Issue Details & Evidence
+    html += '<div class="card border-warning mb-3">';
+    html += '<div class="card-header bg-warning text-dark font-weight-bold py-2">';
+    html += '<i class="fas fa-exclamation-triangle mr-1"></i> Sự Cố Báo Cáo: ' + issueName;
+    html += '</div>';
+    html += '<div class="card-body">';
+    html += '<p class="mb-1 font-weight-bold">Chi tiết sự cố:</p>';
+    html += '<div class="p-3 bg-light rounded border mb-3 font-italic" style="white-space:pre-line;">' + (disp.details || 'Không có mô tả') + '</div>';
+    if (disp.evidence_image) {
+        html += '<label class="font-weight-bold d-block"><i class="fas fa-camera mr-1 text-primary"></i> Ảnh biên bản / Bằng chứng quý khách đã gửi:</label>';
+        html += '<a href="<?= BASE_URL ?>/' + disp.evidence_image + '" target="_blank">';
+        html += '<img src="<?= BASE_URL ?>/' + disp.evidence_image + '" class="img-thumbnail" style="max-height:160px; cursor:zoom-in;" title="Bấm để phóng to">';
+        html += '</a>';
+        html += '<small class="text-muted d-block mt-1">Bấm vào ảnh để xem bản gốc độ phân giải cao.</small>';
+    } else {
+        html += '<div class="text-muted small"><i class="fas fa-info-circle mr-1"></i> Không đính kèm ảnh biên bản.</div>';
+    }
+    html += '</div></div>';
+
+    // Resolution Section
+    html += '<div class="card border-success">';
+    html += '<div class="card-header bg-success text-white font-weight-bold py-2">';
+    html += '<i class="fas fa-clipboard-check mr-1"></i> Kết Quả Thẩm Định &amp; Phương Án Giải Quyết Từ Kho';
+    html += '</div>';
+    html += '<div class="card-body">';
+    if (disp.status === 'pending') {
+        html += '<div class="alert alert-warning mb-0">';
+        html += '<h6 class="font-weight-bold mb-1"><i class="fas fa-spinner fa-spin mr-1"></i> Kho Dong Khoi Store đang tiếp nhận đối soát biên bản xe tải</h6>';
+        html += '<p class="mb-0 small text-muted">Chúng tôi đang kiểm tra lại camera đóng gói tại kho và biên bản bàn giao có chữ ký tài xế. Kết quả xử lý (giao bù hoặc khấu trừ công nợ) sẽ được cập nhật ngay tại đây và gửi thông báo tới quý khách.</p>';
+        html += '</div>';
+    } else if (disp.status === 'resolved_redeliver') {
+        html += '<div class="alert alert-info mb-0">';
+        html += '<h6 class="font-weight-bold text-info mb-1"><i class="fas fa-truck mr-1"></i> Kho đã chốt lịch GIAO BÙ HÀNG</h6>';
+        html += '<p class="mb-1"><strong>Ngày dự kiến xe tải giao bù:</strong> <span class="badge badge-info">' + (disp.redelivery_date ? new Date(disp.redelivery_date).toLocaleDateString('vi-VN') : 'Sớm nhất') + '</span></p>';
+        html += '<p class="mb-0 small"><strong>Ghi chú từ quản lý kho:</strong> ' + (disp.resolution_note || 'Đã xếp hàng vào chuyến xe tiếp theo.') + '</p>';
+        html += '</div>';
+    } else if (disp.status === 'resolved_credit') {
+        html += '<div class="alert alert-success mb-0">';
+        html += '<h6 class="font-weight-bold text-success mb-1"><i class="fas fa-check-circle mr-1"></i> Kho đã duyệt KHẤU TRỪ VÀO CÔNG NỢ KỲ NÀY</h6>';
+        html += '<p class="mb-1"><strong>Số tiền khấu trừ:</strong> <span class="badge badge-success font-weight-bold" style="font-size:14px;">-' + parseFloat(disp.deduction_amount || 0).toLocaleString('vi-VN') + ' ₫</span></p>';
+        html += '<p class="mb-0 small"><strong>Ghi chú:</strong> ' + (disp.resolution_note || 'Số tiền đã được trừ trực tiếp vào dư nợ kỳ đối soát Net-15/Net-30.') + '</p>';
+        html += '</div>';
+    } else if (disp.status === 'rejected') {
+        html += '<div class="alert alert-danger mb-0">';
+        html += '<h6 class="font-weight-bold text-danger mb-1"><i class="fas fa-times-circle mr-1"></i> Yêu cầu không được phê duyệt</h6>';
+        html += '<p class="mb-0 small"><strong>Lý do từ kho:</strong> ' + (disp.resolution_note || 'Số lượng đã xuất đủ theo camera niêm phong của kho.') + '</p>';
+        html += '</div>';
+    }
+    html += '</div></div>';
+
+    $('#ctm-body').html(html);
+    $('#customerTicketModal').modal('show');
+}
 </script>

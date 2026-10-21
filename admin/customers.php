@@ -77,17 +77,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($act === 'delete') {
         $id = intval($_POST['id']);
-        $check = $conn->query("SELECT COUNT(*) as cnt FROM orders WHERE user_id = $id");
-        $cnt = $check ? $check->fetch_assoc()['cnt'] : 0;
-        if ($cnt > 0) {
-            $message  = "Cannot delete this customer because they have $cnt orders.";
-            $msg_type = 'danger';
+        
+        // Check linked transactions and agreements
+        $cnt_orders     = (int)($conn->query("SELECT COUNT(*) as cnt FROM orders WHERE user_id = $id")->fetch_assoc()['cnt'] ?? 0);
+        $cnt_agreements = (int)($conn->query("SELECT COUNT(*) as cnt FROM standing_agreements WHERE user_id = $id")->fetch_assoc()['cnt'] ?? 0);
+        $cnt_statements = (int)($conn->query("SELECT COUNT(*) as cnt FROM billing_statements WHERE user_id = $id")->fetch_assoc()['cnt'] ?? 0);
+
+        if ($cnt_orders > 0 || $cnt_agreements > 0 || $cnt_statements > 0) {
+            $reasons = [];
+            if ($cnt_orders > 0)     $reasons[] = "$cnt_orders đơn hàng";
+            if ($cnt_agreements > 0) $reasons[] = "$cnt_agreements hợp đồng phân phối";
+            if ($cnt_statements > 0) $reasons[] = "$cnt_statements bảng kê công nợ";
+            
+            $message  = "Không thể xóa vĩnh viễn khách hàng này do có dữ liệu nghiệp vụ quan trọng: " . implode(', ', $reasons) . ". Vui lòng chuyển trạng thái sang Khóa (Banned) hoặc Tạm ngưng (Inactive) để vô hiệu hóa.";
+            $msg_type = 'warning';
         } else {
+            // Clean up non-critical auxiliary references before deleting user
+            $conn->query("DELETE FROM wishlists WHERE user_id = $id");
+            $conn->query("DELETE FROM ghn_shops WHERE user_id = $id");
+            
             if ($conn->query("DELETE FROM users WHERE id = $id")) {
-                $message  = "Customer deleted successfully.";
+                $message  = "Khách hàng đã được xóa thành công.";
                 $msg_type = 'success';
             } else {
-                $message  = "Error: " . $conn->error;
+                $message  = "Lỗi khi xóa khách hàng: " . $conn->error;
                 $msg_type = 'danger';
             }
         }
@@ -97,9 +110,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $id         = intval($_POST['id']);
         $new_status = $_POST['new_status'];
         // ensure valid status
-        if (in_array($new_status, ['active', 'banned', 'approved'])) {
-            $conn->query("UPDATE users SET status='$new_status' WHERE id=$id");
-            $message  = "Customer status updated successfully.";
+        if (in_array($new_status, ['active', 'banned', 'approved', 'inactive'])) {
+            $stmt_st = $conn->prepare("UPDATE users SET status=? WHERE id=?");
+            $stmt_st->bind_param("si", $new_status, $id);
+            $stmt_st->execute();
+            $message  = "Cập nhật trạng thái khách hàng thành công ($new_status).";
             $msg_type = 'info';
         }
     }
@@ -156,9 +171,9 @@ if ($res) {
                         </td>
                         <td>
                             <?php if ($c['role'] === 'distributor'): ?>
-                                <span class="badge badge-info"><i class="fas fa-truck mr-1"></i>Distributor</span>
+                                <span class="badge badge-info px-2 py-1"><i class="fas fa-truck mr-1"></i>Nhà Phân Phối (Distributor)</span>
                             <?php else: ?>
-                                <span class="badge badge-secondary"><i class="fas fa-store mr-1"></i>Canteen (Buyer)</span>
+                                <span class="badge badge-success px-2 py-1"><i class="fas fa-store mr-1"></i>Người Mua Sỉ (Căn Tin B2B)</span>
                             <?php endif; ?>
                         </td>
                         <td>

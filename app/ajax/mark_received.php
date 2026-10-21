@@ -30,11 +30,20 @@ if (!$order_id) {
 }
 
 // ── Fetch order (ownership + status check) ─────────────────────────
-$stmt = $conn->prepare(
-    "SELECT id, status, payment_method, payment_status, tracking_code
-     FROM orders WHERE id = ? AND user_id = ? LIMIT 1"
-);
-$stmt->bind_param("ii", $order_id, $user_id);
+$is_admin = isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
+if ($is_admin) {
+    $stmt = $conn->prepare(
+        "SELECT id, user_id, status, payment_method, payment_status, tracking_code, batch_id
+         FROM orders WHERE id = ? LIMIT 1"
+    );
+    $stmt->bind_param("i", $order_id);
+} else {
+    $stmt = $conn->prepare(
+        "SELECT id, user_id, status, payment_method, payment_status, tracking_code, batch_id
+         FROM orders WHERE id = ? AND user_id = ? LIMIT 1"
+    );
+    $stmt->bind_param("ii", $order_id, $user_id);
+}
 $stmt->execute();
 $order = $stmt->get_result()->fetch_assoc();
 $stmt->close();
@@ -120,6 +129,16 @@ try {
         $upd->bind_param("i", $order_id);
         $upd->execute();
         $upd->close();
+    }
+
+    // If attached to a B2B delivery batch, update batch status if all orders are delivered
+    if (!empty($order['batch_id'])) {
+        $b_id = intval($order['batch_id']);
+        $rem_res = $conn->query("SELECT COUNT(*) as cnt FROM orders WHERE batch_id = $b_id AND status != 'delivered' AND id != $order_id");
+        $rem_cnt = $rem_res ? (int)$rem_res->fetch_assoc()['cnt'] : 0;
+        if ($rem_cnt === 0) {
+            $conn->query("UPDATE delivery_batches SET status = 'delivered', delivered_at = NOW() WHERE id = $b_id");
+        }
     }
 
     // Log

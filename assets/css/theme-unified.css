@@ -431,7 +431,6 @@ button.hvr-hover:hover,
     z-index: 9999 !important;
     width: 48px !important;
     height: 48px !important;
-    text-align: center !important;
     background: linear-gradient(135deg, #1084f7, #0b74e5) !important;
     color: #ffffff !important;
     border-radius: 50% !important;
@@ -441,7 +440,15 @@ button.hvr-hover:hover,
     border: 2px solid #ffffff !important;
     text-decoration: none !important;
     padding: 0 !important;
-    line-height: 44px !important;
+    margin: 0 !important;
+    line-height: 1 !important;
+}
+
+#back-to-top[style*="display: block"],
+#back-to-top[style*="display: inline"] {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
 }
 
 #back-to-top:hover {
@@ -454,13 +461,21 @@ button.hvr-hover:hover,
 #back-to-top i {
     color: #ffffff !important;
     font-size: 18px !important;
-    line-height: 44px !important;
-    display: inline-block !important;
+    line-height: 1 !important;
+    position: absolute !important;
+    top: 50% !important;
+    left: 50% !important;
+    transform: translate(-50%, -50%) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     transition: transform 0.2s ease !important;
 }
 
 #back-to-top:hover i {
-    transform: translateY(-2px) !important;
+    transform: translate(-50%, calc(-50% - 3px)) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -481,3 +496,378 @@ button.hvr-hover:hover,
 .footer-copyright a {
     color: var(--theme-yellow) !important;
 }
+
+/* --------------------------------------------------------------------------
+   9. UNIFIED PRODUCT CARDS & RELATED PRODUCTS CAROUSEL
+   -------------------------------------------------------------------------- */
+.related-products-card {
+    background: #ffffff !important;
+    border-radius: var(--theme-radius-lg, 10px) !important;
+    border: 1px solid var(--theme-border, #e5e9f0) !important;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.04) !important;
+}
+
+.related-icon-badge {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--theme-primary-light, #eef6ff);
+    color: var(--theme-primary, #0b74e5);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+}
+
+.related-nav-buttons .related-owl-prev,
+.related-nav-buttons .related-owl-next {
+    width: 34px;
+    height: 34px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: #ffffff;
+    border: 1px solid #d1d5db;
+    color: #4b5563;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    padding: 0;
+}
+
+.related-nav-buttons .related-owl-prev:hover,
+.related-nav-buttons .related-owl-next:hover {
+    background: var(--theme-primary, #0b74e5);
+    color: #ffffff;
+    border-color: var(--theme-primary, #0b74e5);
+    box-shadow: 0 2px 8px rgba(11, 116, 229, 0.3);
+}
+
+/* Product Card Styling (Unified B2B Shopee Theme) */
+.shopee-product-card {
+    background: #ffffff;
+    border: 1px solid var(--theme-border, #e5e9f0);
+    border-radius: var(--theme-radius, 6px);
+    overflow: hidden;
+    position: relative;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    margin-bottom: 0;
+}
+
+.shopee-product-card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 6px 20px rgba(11, 116, 229, 0.16);
+    border-color: var(--theme-primary, #0b74e5);
+}
+
+.shopee-mall-badge {
+    position: absolute;
+    top: 6px;
+    left: -2px;
+    background: #004596;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 0 3px 3px 0;
+    z-index: 3;
+    text-transform: uppercase;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+
+.shopee-favorite-badge {
+    position: absolute;
+    top: 6px;
+    left: -2px;
+    background: var(--theme-primary, #0b74e5);
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 0 3px 3px 0;
+    z-index: 3;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+}
+
+.shopee-card-img-wrap {
+    position: relative;
+    width: 100%;
+    padding-top: 92%;
+    background: #fafafa;
+    overflow: hidden;
+}
+
+.shopee-card-img-wrap img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    padding: 10px;
+    transition: transform 0.3s ease;
+}
+
+.shopee-product-card:hover .shopee-card-img-wrap img {
+    transform: scale(1.06);
+}
+
+.shopee-discount-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    background: rgba(254, 242, 242, 0.95);
+    color: #ef4444;
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid #fecaca;
+    z-index: 2;
+}
+
+.shopee-shipping-tag {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    background: #00bfa5;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 3px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.shopee-card-body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    background: #ffffff;
+}
+
+.shopee-card-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: #1f2937;
+    margin-bottom: 6px;
+    height: 38px;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-decoration: none !important;
+}
+
+.shopee-card-title:hover {
+    color: var(--theme-primary, #0b74e5);
+}
+
+.shopee-tag-pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+
+.shopee-tag-pill {
+    font-size: 10px;
+    color: var(--theme-primary, #0b74e5);
+    border: 1px solid rgba(11, 116, 229, 0.3);
+    background: rgba(11, 116, 229, 0.05);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 600;
+}
+
+.shopee-price-row {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-bottom: 6px;
+    margin-top: auto;
+}
+
+.shopee-card-price {
+    color: var(--theme-primary, #0b74e5);
+    font-size: 16px;
+    font-weight: 800;
+}
+
+.shopee-card-old-price {
+    font-size: 11px;
+    color: #9ca3af;
+    text-decoration: line-through;
+}
+
+.shopee-social-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: #6b7280;
+    margin-bottom: 8px;
+}
+
+.shopee-rating {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    color: #ffbe00;
+}
+
+.shopee-rating-score {
+    font-weight: 700;
+    color: #1f2937;
+    font-size: 11px;
+    margin-left: 2px;
+}
+
+.shopee-sold-count {
+    color: #6b7280;
+    font-size: 11px;
+}
+
+.shopee-card-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+.shopee-btn-add-cart {
+    flex: 1;
+    background: var(--theme-primary, #0b74e5);
+    color: #ffffff !important;
+    border: none;
+    border-radius: 4px;
+    padding: 7px 4px;
+    font-size: 12px;
+    font-weight: 700;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 0.2s, transform 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-decoration: none !important;
+}
+
+.shopee-btn-add-cart:hover {
+    background: var(--theme-primary-hover, #005bc5);
+    color: #ffffff !important;
+    transform: translateY(-1px);
+}
+
+.shopee-btn-view-detail {
+    background: #f3f4f6;
+    color: #4b5563 !important;
+    border: 1px solid #e5e7eb;
+    border-radius: 4px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-decoration: none !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.shopee-btn-view-detail:hover {
+    background: #e5e7eb;
+    color: #111827 !important;
+}
+
+/* Owl Carousel Custom Controls for Featured/Related Products */
+.featured-products-box {
+    position: relative;
+    padding: 4px 2px;
+}
+
+.featured-products-box .owl-stage-outer {
+    padding: 6px 2px 10px 2px;
+}
+
+.featured-products-box .owl-stage {
+    display: flex;
+}
+
+.featured-products-box .owl-item {
+    display: flex;
+    flex-direction: column;
+}
+
+.featured-products-box .owl-item .item {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    height: 100%;
+}
+
+.featured-products-box .owl-nav {
+    position: absolute !important;
+    top: 42% !important;
+    transform: translateY(-50%) !important;
+    width: 100% !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: auto !important;
+    pointer-events: none !important;
+    display: flex !important;
+    justify-content: space-between !important;
+    z-index: 10 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+
+.featured-products-box .owl-nav button.owl-prev,
+.featured-products-box .owl-nav button.owl-next {
+    pointer-events: auto !important;
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 50% !important;
+    background: #ffffff !important;
+    color: var(--theme-primary, #0b74e5) !important;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16) !important;
+    border: 1px solid #e5e9f0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    margin: 0 -14px !important;
+    transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1) !important;
+    outline: none !important;
+    cursor: pointer !important;
+}
+
+.featured-products-box .owl-nav button.owl-prev:hover,
+.featured-products-box .owl-nav button.owl-next:hover {
+    background: var(--theme-primary, #0b74e5) !important;
+    color: #ffffff !important;
+    border-color: var(--theme-primary, #0b74e5) !important;
+    transform: scale(1.12) !important;
+    box-shadow: 0 6px 20px rgba(11, 116, 229, 0.4) !important;
+}
+
+.featured-products-box .owl-nav button.owl-prev i,
+.featured-products-box .owl-nav button.owl-next i {
+    font-size: 14px !important;
+    line-height: 1 !important;
+}
+
+@media (max-width: 767px) {
+    .featured-products-box .owl-nav {
+        display: none !important;
+    }
+}
+

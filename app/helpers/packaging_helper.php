@@ -137,7 +137,9 @@ if (!function_exists('resolve_cart_items')) {
             'sub_total' => 0,
             'bulk_discount' => 0,
             'grand_total' => 0,
-            'count' => 0
+            'count' => 0,
+            'has_stock_error' => false,
+            'stock_error_messages' => []
         ];
 
         if (empty($cart) || !is_array($cart)) {
@@ -165,6 +167,30 @@ if (!function_exists('resolve_cart_items')) {
             while ($row = $res->fetch_assoc()) {
                 $products_by_id[$row['id']] = $row;
             }
+        }
+
+        // Pre-calculate total required base units per product_id across all cart keys
+        $prod_total_base_needed = [];
+        foreach ($cart as $key => $qty) {
+            $qty = intval($qty);
+            if ($qty <= 0) continue;
+
+            list($pid, $unit_choice) = parse_cart_key($key);
+            if (!isset($products_by_id[$pid])) continue;
+
+            $product = $products_by_id[$pid];
+            $available_units = get_product_sale_units($product);
+            if ($unit_choice === 'pack' && isset($available_units['pack'])) {
+                $u_info = $available_units['pack'];
+            } elseif ($unit_choice === 'box' && isset($available_units['box'])) {
+                $u_info = $available_units['box'];
+            } else {
+                $default_key = isset($available_units['pack']) && !empty($available_units['pack']['is_default']) ? 'pack' : 'box';
+                $u_info = $available_units[$default_key] ?? reset($available_units);
+            }
+
+            $u_ratio = intval($u_info['ratio'] ?? 1);
+            $prod_total_base_needed[$pid] = ($prod_total_base_needed[$pid] ?? 0) + ($qty * $u_ratio);
         }
 
         // Process each cart entry
@@ -207,6 +233,27 @@ if (!function_exists('resolve_cart_items')) {
             $final_total = $item_total - $item_discount;
             $required_base_stock = $qty * $unit_ratio;
 
+            // Stock validation
+            $is_storable = (!isset($product['storage_type']) || $product['storage_type'] !== 'non_storable');
+            $stock_qty = max(0, intval($product['stock_quantity'] ?? 0));
+            $total_needed_for_this_prod = $prod_total_base_needed[$pid] ?? $required_base_stock;
+            $max_avail_qty_for_unit = $is_storable ? floor($stock_qty / $unit_ratio) : 99999;
+            $is_active = (($product['status'] ?? '') === 'active' && ($product['approval_status'] ?? '') === 'approved');
+
+            // Sufficient if: product active AND (non_storable OR stock >= aggregate needed)
+            $is_sufficient = $is_active && (!$is_storable || ($stock_qty > 0 && $stock_qty >= $total_needed_for_this_prod));
+
+            if (!$is_sufficient) {
+                $result['has_stock_error'] = true;
+                if (!$is_active) {
+                    $result['stock_error_messages'][] = "Sản phẩm '{$product['name']}' hiện không khả dụng để đặt hàng.";
+                } elseif ($stock_qty <= 0) {
+                    $result['stock_error_messages'][] = "Sản phẩm '{$product['name']}' đã hết hàng trong kho.";
+                } else {
+                    $result['stock_error_messages'][] = "Sản phẩm '{$product['name']}' không đủ tồn kho (Giỏ hàng yêu cầu tổng cộng tương đương " . number_format($total_needed_for_this_prod) . " " . ($product['unit_type'] ?? 'đơn vị') . ", kho chỉ còn " . number_format($stock_qty) . ").";
+                }
+            }
+
             $item_data = $product;
             $item_data['cart_key'] = (string)$key;
             $item_data['cart_qty'] = $qty;
@@ -220,7 +267,9 @@ if (!function_exists('resolve_cart_items')) {
             $item_data['item_discount'] = $item_discount;
             $item_data['final_total'] = $final_total;
             $item_data['required_base_stock'] = $required_base_stock;
-            $item_data['is_sufficient_stock'] = (intval($product['stock_quantity']) >= $required_base_stock);
+            $item_data['max_available_qty'] = $max_avail_qty_for_unit;
+            $item_data['is_sufficient_stock'] = $is_sufficient;
+            $item_data['is_active_product'] = $is_active;
 
             $result['items'][] = $item_data;
             $result['sub_total'] += $item_total;

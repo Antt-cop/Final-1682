@@ -233,6 +233,16 @@ class StandingAgreementService {
             $stmt = $this->conn->prepare("UPDATE delivery_batches SET status = ?, tracking_ref = COALESCE(?, tracking_ref) WHERE id = ?");
             $stmt->bind_param("ssi", $status, $trackingRef, $batchId);
         }
-        return $stmt->execute();
+        $ok = $stmt->execute();
+        if ($ok && $status === 'dispatched') {
+            // Also mark linked orders as shipped
+            $this->conn->query("UPDATE orders SET status = 'shipped' WHERE batch_id = $batchId AND status IN ('pending', 'processing')");
+            
+            // Dispatch notification emails to all buyers in this batch
+            require_once __DIR__ . '/NotificationService.php';
+            $notif = new NotificationService($this->conn);
+            $notif->sendBatchDeliveringEmails($batchId);
+        }
+        return $ok;
     }
 }

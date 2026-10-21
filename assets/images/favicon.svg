@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#188bf6"/>
+      <stop offset="50%" stop-color="#0b74e5"/>
+      <stop offset="100%" stop-color="#00479e"/>
+    </linearGradient>
+
+    <!-- Gold Accent Gradient -->
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffe259"/>
+      <stop offset="100%" stop-color="#ffa726"/>
+    </linearGradient>
+
+    <!-- Subtle Drop Shadow -->
+    <filter id="dropShadow" x="-10%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#001a40" flood-opacity="0.35"/>
+    </filter>
+
+    <filter id="iconShadow" x="-10%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#002b66" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+
+  <!-- Outer Rounded Container -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bgGrad)" filter="url(#dropShadow)"/>
+  
+  <!-- Subtle border highlight -->
+  <rect x="22" y="22" width="468" height="468" rx="110" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="4"/>
+
+  <!-- Shopping Bag Handle (Top) -->
+  <path d="M 186 168 A 70 70 0 0 1 326 168" fill="none" stroke="url(#goldGrad)" stroke-width="26" stroke-linecap="round"/>
+
+  <!-- Shopping Bag / Storefront Body Background -->
+  <path d="M 112 186 L 400 186 L 372 404 C 370 418 358 428 344 428 L 168 428 C 154 428 142 418 140 404 Z" 
+        fill="#ffffff" filter="url(#iconShadow)"/>
+
+  <!-- Bag Fold / Rim Accent -->
+  <path d="M 106 186 C 106 180 110 176 116 176 L 396 176 C 402 176 406 180 406 186 L 402 206 L 110 206 Z" 
+        fill="url(#goldGrad)"/>
+
+  <!-- Monogram "DK" inside Bag -->
+  <!-- Letter D -->
+  <path d="M 180 236 L 226 236 C 254 236 274 252 274 286 C 274 320 254 336 226 336 L 180 336 Z M 204 258 L 204 314 L 224 314 C 238 314 248 304 248 286 C 248 268 238 258 224 258 Z" 
+        fill="#0b74e5"/>
+
+  <!-- Letter K -->
+  <path d="M 288 236 L 312 236 L 312 278 L 338 236 L 366 236 L 332 284 L 370 336 L 342 336 L 312 292 L 312 336 L 288 336 Z" 
+        fill="#0b74e5"/>
+
+  <!-- Underline Accent in Bag -->
+  <rect x="180" y="358" width="160" height="12" rx="6" fill="url(#goldGrad)"/>
+
+  <!-- Mini Star/Sparkle at top-right of Bag -->
+  <path d="M 400 110 L 406 126 L 422 132 L 406 138 L 400 154 L 394 138 L 378 132 L 394 126 Z" fill="url(#goldGrad)"/>
+</svg>

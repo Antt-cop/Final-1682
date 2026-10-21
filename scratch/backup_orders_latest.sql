@@ -1,0 +1,150 @@
+-- Dong Khoi Store Orders Backup
+-- Generated at: 2026-10-18 01:35:58
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- Table: orders
+DROP TABLE IF EXISTS `orders_restored`;
+CREATE TABLE `orders_restored` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `user_id` int DEFAULT NULL,
+  `total_amount` decimal(12,2) NOT NULL,
+  `status` enum('pending','processing','shipped','delivered','cancelled','returned') DEFAULT 'pending',
+  `order_type` enum('standard','standing_release','urgent_ad_hoc') NOT NULL DEFAULT 'standard',
+  `tracking_code` varchar(100) DEFAULT NULL,
+  `payment_method` enum('cod','bank_transfer','e_wallet','momo','vnpay','b2b_credit') NOT NULL DEFAULT 'cod',
+  `payment_status` enum('unpaid','paid','refunded') DEFAULT 'unpaid',
+  `payment_mode` enum('immediate','deferred_to_cycle','partial_deposit') NOT NULL DEFAULT 'immediate',
+  `deposit_amount` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `batch_id` int DEFAULT NULL,
+  `statement_id` int DEFAULT NULL,
+  `is_urgent` tinyint(1) NOT NULL DEFAULT '0',
+  `shipping_address` text,
+  `to_district_id` int DEFAULT NULL,
+  `to_ward_code` varchar(20) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `ghn_cod_amount` decimal(12,2) DEFAULT NULL,
+  `ghn_fee` decimal(12,2) DEFAULT NULL,
+  `ghn_weight` int DEFAULT NULL,
+  `ghn_height` int DEFAULT NULL,
+  `ghn_length` int DEFAULT NULL,
+  `ghn_width` int DEFAULT NULL,
+  `ghn_warehouse` varchar(255) DEFAULT NULL,
+  `ghn_reason` text,
+  `ghn_is_partial_return` tinyint(1) DEFAULT '0',
+  `cancel_reason` enum('no_need','change_product','other') DEFAULT NULL,
+  `cancel_note` text,
+  `delivering_notified_at` datetime DEFAULT NULL COMMENT 'Timestamp when the delivering email was sent to buyer',
+  PRIMARY KEY (`id`),
+  KEY `user_id` (`user_id`),
+  KEY `fk_orders_batch` (`batch_id`),
+  KEY `fk_orders_statement` (`statement_id`),
+  CONSTRAINT `fk_orders_batch` FOREIGN KEY (`batch_id`) REFERENCES `delivery_batches` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_orders_statement` FOREIGN KEY (`statement_id`) REFERENCES `billing_statements` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `orders_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=18 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+INSERT INTO `orders_restored` VALUES
+('1', '5', '69355.00', 'processing', 'standard', 'L88XXX', 'cod', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', '3 Hoang Sa Street, Ward 3, District 6, Ho Chi Minh City', '1448', '20603', '2026-10-08 13:02:56', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('2', '5', '69596.00', 'shipped', 'standard', 'L8YGEG', 'momo', 'paid', 'immediate', '0.00', NULL, NULL, '0', '123 Dong Khoi Street, Ben Nghe Ward, Ben Nghe Ward, District 1, Ho Chi Minh City', '1442', '20101', '2026-10-10 11:42:51', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('3', '1', '76198.00', 'pending', 'standard', NULL, 'momo', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', '3 Hoang Sa Street, Phuoc Vinh An Commune, Cu Chi District, Ho Chi Minh City', '1460', '22112', '2026-10-10 11:54:44', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('4', '5', '104798.00', 'pending', 'standard', NULL, 'momo', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', 'adasd, Xa Hung An, Huyen Kim Dong, Hung Yen', '1717', '220206', '2026-10-10 12:00:29', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('5', '1', '117629.00', 'shipped', 'standard', 'L8YGE7', 'momo', 'paid', 'immediate', '0.00', NULL, NULL, '0', 'ohio,american, Xa Phuc An, Huyen Yen Binh, Yen Bai', '2266', '130414', '2026-10-10 23:51:51', NULL, '93500.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('8', '6', '56029.00', 'shipped', 'standard', 'L8YWPX', 'momo', 'paid', 'immediate', '0.00', NULL, NULL, '0', '100 Nguyen Hue, Ben Nghe Ward, District 1, Ho Chi Minh City', '1442', '20101', '2026-10-12 17:23:37', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('9', '1', '273900.00', 'shipped', 'standard', 'L8YWKK', 'cod', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', '3 Hoang Sa Street, Xa Dong Thanh, Huyen Hoc Mon, Ho Chi Minh City', '1459', '22203', '2026-10-13 11:06:45', NULL, '53900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('10', '1', '91900.00', 'shipped', 'standard', 'L8RDUL', 'momo', 'paid', 'immediate', '0.00', NULL, NULL, '0', '3 Hoang Sa Street, Ward 3, Quan Tan Binh, Ho Chi Minh City', '1455', '21403', '2026-10-13 11:15:30', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('11', '5', '241900.00', 'shipped', 'standard', 'L8RDGE', 'vnpay', 'paid', 'immediate', '0.00', NULL, NULL, '0', 'số 3 đường hoàng sa, Phường Phú Thạnh, Quận Tân Phú, Hồ Chí Minh', '1456', '21503', '2026-10-16 00:00:07', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('12', '5', '876000.00', 'shipped', 'urgent_ad_hoc', 'L8RDUV', 'b2b_credit', 'paid', 'deferred_to_cycle', '0.00', NULL, '2', '1', 'Greenwich Campus Kitchen, Phu Thanh Ward, Tan Phu District, Ho Chi Minh City', '1456', '21503', '2026-10-16 10:09:49', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('13', '5', '1100000.00', 'pending', 'standing_release', NULL, 'b2b_credit', 'paid', 'deferred_to_cycle', '0.00', '2', '2', '0', 'Greenwich Campus Loading Bay, Phu Thanh Ward, Tan Phu District, Ho Chi Minh City', '1456', '21503', '2026-10-16 10:09:49', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('14', '1', '270000.00', 'shipped', 'standard', 'L8RD14', 'cod', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', '123 Dong Khoi Street, Ben Nghe Ward, District 1, Ho Chi Minh City', '1442', '20101', '2026-10-16 10:53:32', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('15', '1', '270000.00', 'shipped', 'standard', 'L8RDU8', 'cod', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', '123 Dong Khoi Street, Ben Nghe Ward, District 1, Ho Chi Minh City', '1442', '20101', '2026-10-16 11:00:03', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('16', '1', '270000.00', 'shipped', 'standard', 'L8RDVF', 'cod', 'unpaid', 'immediate', '0.00', NULL, NULL, '0', '123 Dong Khoi Street, Ben Nghe Ward, District 1, Ho Chi Minh City', '1442', '20101', '2026-10-16 11:00:33', NULL, '31900.00', NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL),
+('17', '1', '91900.00', 'processing', 'standard', NULL, 'vnpay', 'paid', 'immediate', '0.00', NULL, NULL, '0', 'số 3 đường hoàng sa, Phường 5, Quận Tân Bình, Hồ Chí Minh', '1455', '21405', '2026-10-18 08:12:50', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '0', NULL, NULL, NULL);
+
+-- Table: order_items
+DROP TABLE IF EXISTS `order_items_restored`;
+CREATE TABLE `order_items_restored` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `order_id` int DEFAULT NULL,
+  `product_id` int DEFAULT NULL,
+  `quantity` int NOT NULL,
+  `unit_name` varchar(50) DEFAULT 'Thùng',
+  `unit_ratio` int NOT NULL DEFAULT '1',
+  `price_per_unit` decimal(10,2) NOT NULL,
+  `total_price` decimal(10,2) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `order_id` (`order_id`),
+  KEY `product_id` (`product_id`),
+  CONSTRAINT `order_items_ibfk_1` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `order_items_ibfk_2` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=22 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+INSERT INTO `order_items_restored` VALUES
+('1', '1', '50', '5', 'Box', '1', '7491.00', '37455.00'),
+('2', '2', '1', '2', 'Box', '1', '22298.00', '44596.00'),
+('3', '3', '1', '1', 'Box', '1', '22298.00', '22298.00'),
+('4', '4', '1', '1', 'Box', '1', '22298.00', '22298.00'),
+('5', '5', '2', '1', 'Box', '1', '24129.00', '24129.00'),
+('8', '8', '2', '1', 'Box', '1', '24129.00', '24129.00'),
+('9', '9', '1', '4', 'Pack (6 Bottles)', '6', '55000.00', '220000.00'),
+('10', '10', '2', '1', 'Pack (6 Cans)', '6', '60000.00', '60000.00'),
+('11', '11', '1', '1', 'Box (4 Pack / 24 Bottle)', '24', '210000.00', '210000.00'),
+('12', '12', '1', '2', 'box', '24', '210000.00', '420000.00'),
+('13', '12', '2', '2', 'box', '24', '228000.00', '456000.00'),
+('14', '13', '3', '5', 'box', '30', '220000.00', '1100000.00'),
+('15', '14', '1', '1', 'box', '24', '210000.00', '210000.00'),
+('16', '14', '2', '1', 'pack', '6', '60000.00', '60000.00'),
+('17', '15', '1', '1', 'box', '24', '210000.00', '210000.00'),
+('18', '15', '2', '1', 'pack', '6', '60000.00', '60000.00'),
+('19', '16', '1', '1', 'box', '24', '210000.00', '210000.00'),
+('20', '16', '2', '1', 'pack', '6', '60000.00', '60000.00'),
+('21', '17', '2', '1', 'Pack (6 Can)', '6', '60000.00', '60000.00');
+
+-- Table: order_logs
+DROP TABLE IF EXISTS `order_logs_restored`;
+CREATE TABLE `order_logs_restored` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `order_id` int NOT NULL,
+  `user_id` int NOT NULL,
+  `old_status` varchar(50) DEFAULT NULL,
+  `new_status` varchar(50) DEFAULT NULL,
+  `old_payment_status` varchar(50) DEFAULT NULL,
+  `new_payment_status` varchar(50) DEFAULT NULL,
+  `note` text,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order_id` (`order_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=34 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+INSERT INTO `order_logs_restored` VALUES
+('1', '1', '1', 'pending', 'processing', 'unpaid', 'unpaid', 'Status changed from pending to processing', '2026-10-08 13:03:25'),
+('2', '1', '1', 'processing', 'shipped', 'unpaid', 'unpaid', 'Admin pushed to GHN. Tracking: L88XXX. Fee: 31900', '2026-10-08 13:03:30'),
+('3', '1', '1', 'shipped', 'pending', 'unpaid', 'unpaid', 'Status changed from shipped to pending', '2026-10-08 13:04:15'),
+('4', '1', '1', 'pending', 'processing', 'unpaid', 'unpaid', 'Status changed from pending to processing', '2026-10-08 13:04:24'),
+('5', '2', '5', 'pending', 'pending', 'unpaid', 'unpaid', 'Created MoMo Payment Request', '2026-10-10 11:42:52'),
+('6', '2', '5', 'pending', 'processing', 'unpaid', 'paid', 'MoMo Payment Success. Trans ID: 999888777 (qr). Amount: 69.596 ₫', '2026-10-10 11:43:59'),
+('7', '3', '1', 'pending', 'pending', 'unpaid', 'unpaid', 'Created MoMo Payment Request', '2026-10-10 11:54:44'),
+('8', '4', '5', 'pending', 'pending', 'unpaid', 'unpaid', 'Created MoMo Payment Request', '2026-10-10 12:00:32'),
+('9', '4', '5', 'pending', 'pending', 'unpaid', 'unpaid', 'MoMo Payment Failed/Cancelled. Code: 1006 - Transaction declined by user.', '2026-10-10 12:01:02'),
+('10', '5', '1', 'pending', 'pending', 'unpaid', 'unpaid', 'Created MoMo Payment Request', '2026-10-10 23:51:51'),
+('11', '5', '1', 'pending', 'processing', 'unpaid', 'paid', 'MoMo IPN Webhook confirmed payment. Trans ID: 1791651138263 (qr). Amount: 117.629 ₫', '2026-10-10 23:52:18'),
+('12', '5', '1', 'processing', 'shipped', 'paid', 'paid', 'Admin pushed to GHN. Tracking: L8YGE7. Fee: 93500', '2026-10-10 23:53:28'),
+('13', '2', '1', 'processing', 'shipped', 'paid', 'paid', 'Admin pushed to GHN. Tracking: L8YGEG. Fee: 31900', '2026-10-10 23:53:37'),
+('14', '8', '6', 'pending', 'pending', 'unpaid', 'unpaid', 'Created MoMo Payment Request', '2026-10-12 17:23:37'),
+('15', '8', '6', 'pending', 'processing', 'unpaid', 'paid', 'MoMo IPN Webhook confirmed payment. Trans ID: 1791800641433 (qr). Amount: 56.029 ₫', '2026-10-12 17:24:01'),
+('16', '8', '1', 'processing', 'shipped', 'paid', 'paid', 'Admin pushed to GHN. Tracking: L8YWPX. Fee: 31900', '2026-10-13 10:50:53'),
+('17', '9', '1', 'pending', 'pending', 'unpaid', 'unpaid', 'Order created via COD', '2026-10-13 11:06:45'),
+('18', '9', '1', 'pending', 'processing', 'unpaid', 'unpaid', 'Status changed from pending to processing', '2026-10-13 11:10:26'),
+('19', '9', '1', 'processing', 'pending', 'unpaid', 'unpaid', 'Status changed from processing to pending', '2026-10-13 11:10:48'),
+('20', '9', '1', 'pending', 'processing', 'unpaid', 'unpaid', 'Status changed from pending to processing', '2026-10-13 11:11:42'),
+('21', '9', '1', 'processing', 'shipped', 'unpaid', 'unpaid', 'Admin pushed to GHN. Tracking: L8YWKK. Fee: 53900', '2026-10-13 11:11:49'),
+('22', '10', '1', 'pending', 'pending', 'unpaid', 'unpaid', 'Created MoMo Payment Request', '2026-10-13 11:15:30'),
+('23', '10', '1', 'pending', 'processing', 'unpaid', 'paid', 'MoMo IPN Webhook confirmed payment. Trans ID: 1791864977951 (qr). Amount: 91.900 ₫', '2026-10-13 11:16:17'),
+('24', '11', '5', 'pending', 'pending', 'unpaid', 'unpaid', 'Created VNPAY Payment Request', '2026-10-16 00:00:07'),
+('25', '11', '5', 'pending', 'processing', 'unpaid', 'paid', 'VNPAY Payment successful (TranNo: 15706000, Bank: NCB)', '2026-10-16 00:01:31'),
+('26', '11', '1', 'processing', 'shipped', 'paid', 'paid', 'Admin pushed to GHN. Tracking: L8RDGE. Fee: 31900', '2026-10-16 10:47:48'),
+('27', '10', '1', 'processing', 'shipped', 'paid', 'paid', 'Admin pushed to GHN. Tracking: L8RDUL. Fee: 31900', '2026-10-16 10:48:24'),
+('28', '12', '1', 'processing', 'shipped', 'paid', 'paid', 'Admin pushed to GHN. Tracking: L8RDUV. Fee: 31900', '2026-10-16 10:50:56'),
+('29', '14', '1', 'processing', 'shipped', 'unpaid', 'unpaid', 'Status changed from processing to shipped | Tracking: L8RD14', '2026-10-16 10:58:41'),
+('30', '15', '1', 'processing', 'shipped', 'unpaid', 'unpaid', 'Admin pushed to GHN. Tracking: L8RDU8. Fee: 31900', '2026-10-16 11:00:26'),
+('31', '16', '1', 'processing', 'shipped', 'unpaid', 'unpaid', 'Admin pushed to GHN. Tracking: L8RDVF. Fee: 31900', '2026-10-16 11:47:20'),
+('32', '17', '1', 'pending', 'pending', 'unpaid', 'unpaid', 'Created VNPAY Payment Request', '2026-10-18 08:12:50'),
+('33', '17', '1', 'pending', 'processing', 'unpaid', 'paid', 'VNPAY Payment successful (TranNo: 15707553, Bank: NCB)', '2026-10-18 08:16:43');
+
+SET FOREIGN_KEY_CHECKS = 1;

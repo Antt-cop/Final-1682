@@ -20,10 +20,15 @@ $conn = getDbConnection();
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title><?php echo htmlspecialchars($page_title); ?></title>
-    <link rel="shortcut icon" href="<?= BASE_URL ?>/assets/images/favicon.ico" type="image/x-icon">
+    <link rel="icon" type="image/svg+xml" href="<?= BASE_URL ?>/assets/images/favicon.svg?v=2">
+    <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>/assets/images/favicon-32x32.png?v=2">
+    <link rel="icon" type="image/png" sizes="16x16" href="<?= BASE_URL ?>/assets/images/favicon-16x16.png?v=2">
+    <link rel="apple-touch-icon" sizes="180x180" href="<?= BASE_URL ?>/assets/images/apple-touch-icon.png?v=2">
+    <link rel="shortcut icon" href="<?= BASE_URL ?>/assets/images/favicon.ico?v=2" type="image/x-icon">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/bootstrap.min.css">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/all.css">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/admin.css?v=<?= time() ?>">
+    <script src="<?= BASE_URL ?>/assets/js/jquery-3.2.1.min.js"></script>
     <?php if (isset($extra_styles)) {
         foreach ($extra_styles as $style) {
             echo '<link rel="stylesheet" href="' . htmlspecialchars($style) . '">' . "\n";
@@ -62,6 +67,22 @@ $conn = getDbConnection();
                 </li>
                 <li class="<?= ($page_name == 'orders') ? 'active' : '' ?>">
                     <a href="<?= BASE_URL ?>/admin/orders.php"><i class="fas fa-shopping-cart"></i> Orders</a>
+                </li>
+                <?php
+                // Pending disputes count
+                $dispute_badge_cnt = 0;
+                $chk_disp = $conn->query("SHOW TABLES LIKE 'order_disputes'");
+                if ($chk_disp && $chk_disp->num_rows > 0) {
+                    $dispute_badge_cnt = (int)($conn->query("SELECT COUNT(*) as c FROM order_disputes WHERE status = 'pending'")->fetch_assoc()['c'] ?? 0);
+                }
+                ?>
+                <li class="<?= ($page_name == 'disputes') ? 'active' : '' ?>">
+                    <a href="<?= BASE_URL ?>/admin/disputes.php">
+                        <i class="fas fa-exclamation-triangle text-warning"></i> Khiếu Nại &amp; Tickets
+                        <?php if ($dispute_badge_cnt > 0): ?>
+                            <span class="badge badge-warning text-dark font-weight-bold float-right mt-1"><?= $dispute_badge_cnt ?></span>
+                        <?php endif; ?>
+                    </a>
                 </li>
                 <li class="<?= ($page_name == 'standing_agreements') ? 'active' : '' ?>">
                     <a href="<?= BASE_URL ?>/admin/standing-agreements.php"><i class="fas fa-handshake"></i> Standing Contracts</a>
