@@ -1,16 +1,26 @@
 <?php
 if (!defined('ROOT_PATH')) { require_once __DIR__ . '/../bootstrap.php'; }
-// login.php - User login page
+// login.php - User login page with strict B2B account status enforcement
 require_once ROOT_PATH . '/app/config/db_connect.php';
 session_start();
 
-// Handle rejected status from header redirect
-if (isset($_GET['rejected']) || (isset($_SESSION['status']) && $_SESSION['status'] === 'rejected')) {
+$blocked_statuses = ['rejected', 'banned', 'inactive', 'pending'];
+
+// Handle blocked/rejected status from header redirect
+if (isset($_GET['rejected']) || isset($_GET['blocked']) || (isset($_SESSION['status']) && in_array($_SESSION['status'], $blocked_statuses, true))) {
+    $prev_status = $_SESSION['status'] ?? 'rejected';
     $_SESSION = [];
     if (session_id()) { session_destroy(); }
     session_start();
-    $flash_warning = 'Your account has not been approved or has been rejected by Dong Khoi Store Administration. Please contact Hotline 09 730 25 730 for assistance.';
+    if ($prev_status === 'pending') {
+        $flash_warning = 'Your Wholesale Distributor account is currently awaiting Administrator approval. Please wait for verification or contact Hotline 09 730 25 730.';
+    } else {
+        $flash_warning = 'Your account has been suspended, rejected, or disabled by Dong Khoi Store Administration. Please contact Hotline 09 730 25 730 for assistance.';
+    }
 }
+
+$flash_success = $_SESSION['flash_register_pending'] ?? '';
+unset($_SESSION['flash_register_pending']);
 
 // If already logged in, redirect to account or target redirect
 $redirect = $_REQUEST['redirect'] ?? '';
@@ -40,21 +50,26 @@ if (isset($_GET['token']) && !empty($_GET['token'])) {
     if ($stmt->num_rows === 1) {
         $stmt->bind_result($id, $name, $role, $status);
         $stmt->fetch();
-        
-        // Clear the token so it can only be used once (or leave it if you want the link to be reusable until they register again. 
-        // For security, better to clear it or keep it until status changes. We'll leave it until they re-register).
-        
-        $_SESSION['user_id']   = $id;
-        $_SESSION['user_name'] = $name;
-        $_SESSION['role']      = $role;
-        $_SESSION['status']    = $status;
 
-        if ($role === 'admin') {
-            header('Location: ../admin/dashboard.php');
+        if ($role !== 'admin' && in_array($status, $blocked_statuses, true)) {
+            if ($status === 'pending') {
+                $errors[] = 'Your Wholesale Distributor application is still pending Administrator approval.';
+            } else {
+                $errors[] = 'Your account is currently suspended or rejected. Please contact Hotline 09 730 25 730.';
+            }
         } else {
-            header('Location: ../index.php');
+            $_SESSION['user_id']   = $id;
+            $_SESSION['user_name'] = $name;
+            $_SESSION['role']      = $role;
+            $_SESSION['status']    = $status;
+
+            if ($role === 'admin') {
+                header('Location: ../admin/dashboard.php');
+            } else {
+                header('Location: ../index.php');
+            }
+            exit;
         }
-        exit;
     } else {
         $errors[] = 'Invalid or expired login link.';
     }
@@ -83,8 +98,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->bind_result($id, $name, $hash, $role, $status);
             $stmt->fetch();
             if (password_verify($password, $hash)) {
-                if ($status === 'rejected') {
-                    $errors[] = 'Your account has been rejected or disabled. Please contact Hotline 09 730 25 730.';
+                if ($role !== 'admin' && $status === 'pending') {
+                    $flash_warning = 'Your Wholesale Distributor application is pending review by Dong Khoi Store Administration. You will be able to sign in once approved.';
+                } elseif ($role !== 'admin' && in_array($status, ['rejected', 'banned', 'inactive'], true)) {
+                    $errors[] = 'Your account is currently ' . htmlspecialchars($status) . '. Please contact Hotline 09 730 25 730 for support.';
                 } else {
                     $_SESSION['user_id']   = $id;
                     $_SESSION['user_name'] = $name;
@@ -147,8 +164,14 @@ include INCLUDES_PATH . '/header.php';
                                 <i class="fa fa-sign-in-alt"></i>
                             </div>
                             <h3>Welcome Back!</h3>
-                            <p>Join Dong Khoi Store to access wholesale products</p>
+                            <p>Sign in to access retail &amp; B2B distribution services</p>
                         </div>
+
+                        <?php if (!empty($flash_success)): ?>
+                            <div class="alert alert-success">
+                                <i class="fa fa-check-circle mr-1"></i> <?= htmlspecialchars($flash_success) ?>
+                            </div>
+                        <?php endif; ?>
 
                         <?php if (!empty($flash_warning)): ?>
                             <div class="alert alert-warning">
@@ -172,7 +195,7 @@ include INCLUDES_PATH . '/header.php';
                             <?php endif; ?>
                             <div class="form-group">
                                 <label for="login-email"><i class="fa fa-user"></i> Email or Username</label>
-                                <input type="text" class="form-control" id="login-email" name="email" placeholder="Enter your email or username (e.g. admin, tuanan)" required value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" autocomplete="username">
+                                <input type="text" class="form-control" id="login-email" name="email" placeholder="Enter your email or username" required value="<?= htmlspecialchars($_POST['email'] ?? '') ?>" autocomplete="username">
                             </div>
                             <div class="form-group">
                                 <label for="login-password"><i class="fa fa-lock"></i> Password</label>
@@ -194,6 +217,3 @@ include INCLUDES_PATH . '/header.php';
     <!-- End Login Form -->
 
 <?php include INCLUDES_PATH . '/footer.php'; ?>
-
-
-

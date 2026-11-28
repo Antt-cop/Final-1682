@@ -182,7 +182,7 @@ $geminiConfigured = !empty($_ENV['GEMINI_API_KEY'] ?? getenv('GEMINI_API_KEY') ?
                     <!-- Full Search Button -->
                     <div class="text-center pt-2 border-top">
                         <a href="#" class="btn btn-primary btn-block py-2 font-weight-bold shadow-sm" id="btnViewAllResults">
-                            <i class="fas fa-search mr-2"></i> Xem tất cả kết quả cho "<span id="aiBtnKeyword"></span>" <i class="fas fa-arrow-down ml-1"></i>
+                            <i class="fas fa-search mr-2"></i> View all results for "<span id="aiBtnKeyword"></span>" <i class="fas fa-arrow-down ml-1"></i>
                         </a>
                     </div>
                 </div>

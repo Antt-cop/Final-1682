@@ -99,24 +99,59 @@ include INCLUDES_PATH . '/header.php';
     <div class="shop-detail-box-main">
         <div class="container">
             <div class="row">
-                <!-- Product Image -->
+                <!-- Product Image Gallery (Supports multi-image JSON array + main image_url) -->
+                <?php
+                $gallery_images = [];
+                if (!empty($product['image_url'])) {
+                    $gallery_images[] = $product['image_url'];
+                }
+                if (!empty($product['images'])) {
+                    $decoded_imgs = json_decode($product['images'], true);
+                    if (is_array($decoded_imgs)) {
+                        foreach ($decoded_imgs as $img_item) {
+                            if (!empty($img_item) && !in_array($img_item, $gallery_images, true)) {
+                                $gallery_images[] = $img_item;
+                            }
+                        }
+                    }
+                }
+                if (empty($gallery_images)) {
+                    $gallery_images[] = 'images/big-img-01.jpg';
+                }
+                ?>
                 <div class="col-xl-5 col-lg-5 col-md-6">
-                    <div id="carousel-example-1" class="single-product-slider carousel slide" data-ride="carousel">
+                    <div id="carousel-example-1" class="single-product-slider carousel slide border rounded bg-white shadow-sm overflow-hidden" data-ride="carousel">
                         <div class="carousel-inner" role="listbox">
-                            <div class="carousel-item active">
+                            <?php foreach ($gallery_images as $g_idx => $g_img): ?>
+                            <div class="carousel-item <?= $g_idx === 0 ? 'active' : '' ?>">
                                 <img class="d-block w-100"
-                                     src="<?= asset_img($product['image_url'] ?? '', 'images/big-img-01.jpg') ?>"
-                                     alt="<?= htmlspecialchars($product['name']) ?>"
+                                     src="<?= asset_img($g_img, 'images/big-img-01.jpg') ?>"
+                                     alt="<?= htmlspecialchars($product['name']) ?> - Image <?= $g_idx + 1 ?>"
+                                     style="object-fit: contain; max-height: 440px; background: #fff;"
                                      onerror="this.src='<?= BASE_URL ?>/assets/images/big-img-01.jpg'">
                             </div>
+                            <?php endforeach; ?>
                         </div>
-                        <ol class="carousel-indicators">
-                            <li data-target="#carousel-example-1" data-slide-to="0" class="active">
-                                <img class="d-block w-100 img-fluid"
-                                     src="<?= asset_img($product['image_url'] ?? '', 'images/smp-img-01.jpg') ?>"
-                                     alt=""
+                        <?php if (count($gallery_images) > 1): ?>
+                        <a class="carousel-control-prev" href="#carousel-example-1" role="button" data-slide="prev" style="width: 40px; background: rgba(15,23,42,0.35);">
+                            <i class="fa fa-angle-left fa-2x text-white" aria-hidden="true"></i>
+                            <span class="sr-only">Previous</span>
+                        </a>
+                        <a class="carousel-control-next" href="#carousel-example-1" role="button" data-slide="next" style="width: 40px; background: rgba(15,23,42,0.35);">
+                            <i class="fa fa-angle-right fa-2x text-white" aria-hidden="true"></i>
+                            <span class="sr-only">Next</span>
+                        </a>
+                        <?php endif; ?>
+                        <ol class="carousel-indicators" style="position: static; margin: 10px 0; justify-content: center; gap: 8px;">
+                            <?php foreach ($gallery_images as $g_idx => $g_img): ?>
+                            <li data-target="#carousel-example-1" data-slide-to="<?= $g_idx ?>" class="<?= $g_idx === 0 ? 'active' : '' ?>" style="width: 64px; height: 64px; border: 2px solid <?= $g_idx === 0 ? '#0b74e5' : '#e2e8f0' ?>; border-radius: 6px; overflow: hidden; cursor: pointer; text-indent: 0; background: #fff;">
+                                <img class="d-block w-100 h-100"
+                                     src="<?= asset_img($g_img, 'images/smp-img-01.jpg') ?>"
+                                     alt="Thumb <?= $g_idx + 1 ?>"
+                                     style="object-fit: cover;"
                                      onerror="this.src='<?= BASE_URL ?>/assets/images/smp-img-01.jpg'" />
                             </li>
+                            <?php endforeach; ?>
                         </ol>
                     </div>
                 </div>
@@ -133,7 +168,8 @@ include INCLUDES_PATH . '/header.php';
                         <h2><?= htmlspecialchars($product['name']) ?></h2>
 
                         <?php 
-                        $sale_units = get_product_sale_units($product);
+                        $buyer_tier = get_current_buyer_tier();
+                        $sale_units = get_product_sale_units($product, $buyer_tier);
                         $default_unit_key = isset($sale_units['pack']) && !empty($sale_units['pack']['is_default']) ? 'pack' : 'box';
                         $default_unit = $sale_units[$default_unit_key] ?? reset($sale_units);
                         $packaging_spec = get_product_packaging_spec($product);
@@ -147,6 +183,13 @@ include INCLUDES_PATH . '/header.php';
                         ?>
 
                         <h5 id="product-display-price" class="text-danger font-weight-bold" style="font-size: 1.6rem;"><?= format_vnd($default_unit['price']) ?> <small class="text-muted" style="font-size: 0.9rem;">/ <span id="product-display-unit-name"><?= htmlspecialchars($default_unit['name']) ?></span></small></h5>
+
+                        <?php if ($buyer_tier === 'distributor'): ?>
+                        <div class="alert alert-primary py-2 px-3 mb-3 small border-primary" style="background: #eff6ff;">
+                            <i class="fas fa-truck-loading mr-1 text-primary"></i>
+                            <strong>Wholesale Distributor Policy:</strong> Managed by full master cases (<strong><?= htmlspecialchars($product['box_unit'] ?? 'Box') ?></strong>) &bull; Minimum <strong><?= intval($default_unit['min_qty'] ?? 5) ?> cases</strong> &bull; Volume discount <strong>5% &ndash; 20%</strong>.
+                        </div>
+                        <?php endif; ?>
 
                         <!-- Packaging Spec Box -->
                         <div class="p-2 mb-3 rounded border" style="background:#f9fbf8; border-color:#d4edda !important;">
@@ -172,17 +215,19 @@ include INCLUDES_PATH . '/header.php';
                                 <?php foreach ($sale_units as $u_key => $u_data): 
                                     $is_active = ($u_key === $default_unit_key);
                                     $u_ratio = max(1, intval($u_data['ratio'] ?? 1));
+                                    $u_min = max(1, intval($u_data['min_qty'] ?? 1));
                                     $u_max = ($product['storage_type'] === 'non_storable') ? 9999 : floor(max(0, intval($product['stock_quantity'])) / $u_ratio);
                                 ?>
-                                <label class="btn btn-outline-success mr-2 mb-2 rounded <?= $is_active ? 'active' : '' ?>" style="cursor:pointer; font-weight:600; min-width: 150px; text-align: left;">
+                                <label class="btn btn-outline-primary mr-2 mb-2 rounded <?= $is_active ? 'active' : '' ?>" style="cursor:pointer; font-weight:600; min-width: 150px; text-align: left;">
                                     <input type="radio" name="selected_unit" value="<?= $u_key ?>"
                                            data-price="<?= $u_data['price'] ?>"
                                            data-unitname="<?= htmlspecialchars($u_data['name']) ?>"
+                                           data-min="<?= $u_min ?>"
                                            data-max="<?= $u_max ?>"
                                            autocomplete="off" <?= $is_active ? 'checked' : '' ?>>
                                     <div><?= htmlspecialchars($u_data['label']) ?></div>
                                     <span class="d-block text-danger font-weight-bold"><?= format_vnd($u_data['price']) ?></span>
-                                    <small class="text-muted d-block" style="font-size: 11px;">(Kho còn: <?= $u_max ?>)</small>
+                                    <small class="text-muted d-block" style="font-size: 11px;">(In stock: <?= $u_max ?><?= $u_min > 1 ? " • MOQ: $u_min" : "" ?>)</small>
                                 </label>
                                 <?php endforeach; ?>
                             </div>
@@ -256,6 +301,7 @@ include INCLUDES_PATH . '/header.php';
                         <!-- Quantity + Cart -->
                         <?php
                         $is_storable = (!isset($product['storage_type']) || $product['storage_type'] !== 'non_storable');
+                        $default_min = max(1, intval($default_unit['min_qty'] ?? 1));
                         $default_max = $is_storable ? floor(max(0, intval($product['stock_quantity'])) / max(1, intval($default_unit['ratio']))) : 9999;
                         $is_out_of_stock = ($is_storable && $default_max <= 0);
                         ?>
@@ -263,8 +309,10 @@ include INCLUDES_PATH . '/header.php';
                             <li>
                                 <div class="form-group quantity-box">
                                     <label class="control-label font-weight-bold">Order Quantity:</label>
-                                    <input id="qty-input" class="form-control" value="<?= $is_out_of_stock ? 0 : 1 ?>" min="1" max="<?= $default_max ?>" type="number" <?= $is_out_of_stock ? 'disabled' : '' ?> style="max-width: 140px;">
-                                    <small class="text-muted d-block mt-1" id="max-qty-hint">Kho còn tối đa: <strong id="max-qty-val"><?= $default_max ?></strong> <span id="max-qty-unit"><?= htmlspecialchars($default_unit['name']) ?></span></small>
+                                    <input id="qty-input" class="form-control" value="<?= $is_out_of_stock ? 0 : $default_min ?>" min="<?= $default_min ?>" max="<?= $default_max ?>" type="number" <?= $is_out_of_stock ? 'disabled' : '' ?> style="max-width: 140px;">
+                                    <small class="text-muted d-block mt-1" id="max-qty-hint">
+                                        <?= $default_min > 1 ? 'Min: <strong id="min-qty-val">' . $default_min . '</strong> &bull; ' : '' ?>Max available in warehouse: <strong id="max-qty-val"><?= $default_max ?></strong> <span id="max-qty-unit"><?= htmlspecialchars($default_unit['name']) ?></span>
+                                    </small>
                                     <div id="qty-stock-warning" class="text-danger font-weight-bold mt-2 d-none" style="font-size: 13px; line-height: 1.4;">
                                         <i class="fas fa-exclamation-triangle mr-1"></i><span id="qty-stock-warning-text"></span>
                                     </div>
@@ -275,7 +323,7 @@ include INCLUDES_PATH . '/header.php';
                         <div class="price-box-bar">
                             <div class="cart-and-bay-btn">
                                 <?php if ($is_out_of_stock): ?>
-                                    <button type="button" class="btn btn-secondary disabled" disabled style="cursor:not-allowed;"><i class="fas fa-ban mr-1"></i> Hết hàng trong kho</button>
+                                    <button type="button" class="btn btn-secondary disabled" disabled style="cursor:not-allowed;"><i class="fas fa-ban mr-1"></i> Out of Stock</button>
                                 <?php else: ?>
                                     <a class="btn hvr-hover add-to-cart-direct-btn"
                                        href="#"
@@ -560,39 +608,42 @@ $(document).ready(function() {
         var selectedRadio = $(this);
         var price = selectedRadio.data('price');
         var unitName = selectedRadio.data('unitname');
+        var minQty = parseInt(selectedRadio.data('min'), 10) || 1;
         var maxQty = parseInt(selectedRadio.data('max'), 10);
         if (isNaN(maxQty)) maxQty = 9999;
 
         $('#product-display-price').html(formatCurrency(price) + ' <small class="text-muted" style="font-size: 0.9rem;">/ <span id="product-display-unit-name">' + unitName + '</span></small>');
         $('#max-qty-val').text(maxQty);
         $('#max-qty-unit').text(unitName);
-        $('#qty-input').attr('max', maxQty);
+        if ($('#min-qty-val').length) $('#min-qty-val').text(minQty);
+        $('#qty-input').attr('min', minQty).attr('max', maxQty);
 
         hideStockWarning();
 
         if (maxQty <= 0) {
             $('#qty-input').val(0).prop('disabled', true);
-            showStockWarning('Sản phẩm với quy cách này hiện đã hết hàng trong kho.');
+            showStockWarning('This packaging unit is currently out of stock.');
         } else {
             $('#qty-input').prop('disabled', false);
-            var curVal = parseInt($('#qty-input').val(), 10) || 1;
+            var curVal = parseInt($('#qty-input').val(), 10) || minQty;
             if (curVal > maxQty) {
-                showStockWarning('Số lượng bạn chọn (' + curVal + ') vượt quá tồn kho (Tối đa ' + maxQty + ' ' + unitName + ')!');
-            } else if (curVal < 1) {
-                $('#qty-input').val(1);
+                showStockWarning('Selected quantity (' + curVal + ') exceeds available stock (Max ' + maxQty + ' ' + unitName + ')!');
+            } else if (curVal < minQty) {
+                $('#qty-input').val(minQty);
             }
         }
     });
 
     $('#qty-input').on('input change', function() {
         var max = parseInt($(this).attr('max'), 10);
+        var min = parseInt($(this).attr('min'), 10) || 1;
         var val = parseInt($(this).val(), 10);
         var unitName = $('#max-qty-unit').text();
 
         if (!isNaN(max) && val > max) {
-            showStockWarning('Số lượng bạn nhập (' + val + ') vượt quá tồn kho (Tối đa ' + max + ' ' + unitName + ')!');
-        } else if (val <= 0 || isNaN(val)) {
-            showStockWarning('Vui lòng nhập số lượng hợp lệ lớn hơn 0.');
+            showStockWarning('Entered quantity (' + val + ') exceeds available stock (Max ' + max + ' ' + unitName + ')!');
+        } else if (isNaN(val) || val < min) {
+            showStockWarning('Minimum order quantity is ' + min + ' ' + unitName + '.');
         } else {
             hideStockWarning();
         }
@@ -600,9 +651,10 @@ $(document).ready(function() {
 
     $('#qty-input').on('blur', function() {
         var max = parseInt($(this).attr('max'), 10);
+        var min = parseInt($(this).attr('min'), 10) || 1;
         var val = parseInt($(this).val(), 10);
-        if (isNaN(val) || val < 1) {
-            if (max > 0) $(this).val(1);
+        if (isNaN(val) || val < min) {
+            if (max > 0) $(this).val(min);
             hideStockWarning();
         }
     });
@@ -617,18 +669,19 @@ $(document).ready(function() {
         }
 
         var productId = $(this).data('id');
-        var qty = parseInt($('#qty-input').val(), 10) || 1;
+        var minVal = parseInt($('#qty-input').attr('min'), 10) || 1;
+        var qty = parseInt($('#qty-input').val(), 10) || 0;
         var maxVal = parseInt($('#qty-input').attr('max'), 10);
         var selectedUnit = $('input[name=selected_unit]:checked').val() || 'box';
         var unitName = $('#max-qty-unit').text();
         
-        if (qty <= 0) {
-            showStockWarning('Vui lòng nhập số lượng hợp lệ lớn hơn 0.');
+        if (qty < minVal) {
+            showStockWarning('Minimum order quantity is ' + minVal + ' ' + unitName + '.');
             $('#qty-input').focus();
             return;
         }
         if (!isNaN(maxVal) && qty > maxVal) {
-            showStockWarning('Số lượng yêu cầu (' + qty + ') vượt quá số lượng trong kho (' + maxVal + ' ' + unitName + ')!');
+            showStockWarning('Requested quantity (' + qty + ') exceeds available warehouse stock (' + maxVal + ' ' + unitName + ')!');
             $('#qty-input').focus();
             return;
         }
@@ -658,12 +711,12 @@ $(document).ready(function() {
                         $('.cart-list').html(response.cart_html);
                     }
                 } else {
-                    showStockWarning(response.message || 'Lỗi thêm vào giỏ hàng');
+                    showStockWarning(response.message || 'Could not add item to cart.');
                 }
             },
             error: function(xhr) {
                 $btn.removeClass('disabled').css('pointer-events', 'auto');
-                var msg = 'Lỗi kết nối máy chủ.';
+                var msg = 'Server connection error.';
                 try {
                     var err = JSON.parse(xhr.responseText);
                     if (err && err.message) msg = err.message;
@@ -671,6 +724,13 @@ $(document).ready(function() {
                 showStockWarning(msg);
             }
         });
+    });
+
+    // Update active thumbnail border on carousel slide
+    $('#carousel-example-1').on('slid.bs.carousel', function (e) {
+        var idx = $(e.relatedTarget).index();
+        $('#carousel-example-1 .carousel-indicators li').css('border-color', '#e2e8f0');
+        $('#carousel-example-1 .carousel-indicators li').eq(idx).css('border-color', '#0b74e5');
     });
 
     // Custom Related Products Owl Carousel Controls
@@ -689,7 +749,7 @@ $(document).ready(function() {
 <div class="modal fade" id="chatModal" tabindex="-1" role="dialog" aria-labelledby="chatModalLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered" role="document">
     <div class="modal-content">
-      <div class="modal-header" style="background:#28a745;color:#fff;">
+      <div class="modal-header" style="background:#0b74e5;color:#fff;">
         <h5 class="modal-title" id="chatModalLabel"><i class="fas fa-comment-dots mr-2"></i> Chat with <span id="chat-seller-name"></span></h5>
         <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
       </div>
@@ -708,7 +768,7 @@ $(document).ready(function() {
             <textarea name="body" class="form-control" rows="4" placeholder="Type your message to the seller..." required></textarea>
           </div>
           <div id="chat-feedback"></div>
-          <button type="submit" class="btn btn-success btn-block"><i class="fas fa-paper-plane mr-1"></i> Send Message</button>
+          <button type="submit" class="btn btn-primary btn-block"><i class="fas fa-paper-plane mr-1"></i> Send Message</button>
         </form>
       </div>
     </div>

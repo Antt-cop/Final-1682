@@ -62,7 +62,7 @@ if ($action === 'resolve_dispute') {
     $redeliver_date  = trim($_REQUEST['redelivery_date'] ?? '');
 
     if ($dispute_id <= 0 || !in_array($action_type, ['redeliver', 'credit_deduction', 'rejected'])) {
-        echo json_encode(['status' => 'error', 'message' => 'Dữ liệu hành động không hợp lệ.']);
+        echo json_encode(['status' => 'error', 'message' => 'Invalid resolution action parameters.']);
         exit;
     }
 
@@ -81,7 +81,7 @@ if ($action === 'resolve_dispute') {
     $stmt->close();
 
     if (!$disp) {
-        echo json_encode(['status' => 'error', 'message' => 'Không tìm thấy phiếu khiếu nại.']);
+        echo json_encode(['status' => 'error', 'message' => 'Dispute ticket not found.']);
         exit;
     }
 
@@ -107,14 +107,14 @@ if ($action === 'resolve_dispute') {
             $upd->execute();
             $upd->close();
 
-            $log_action_text = "Đã duyệt phương án GIAO BÙ HÀNG vào ngày " . date('d/m/Y', strtotime($r_date)) . ". Ghi chú: " . $resolution_note;
+            $log_action_text = "Approved REDELIVERY scheduled for " . date('d/m/Y', strtotime($r_date)) . ". Note: " . $resolution_note;
 
             // Send notification message to customer
-            $msg_subj = "✅ [Giải quyết khiếu nại #DISP-$dispute_id] Đơn #$order_id: Duyệt giao bù hàng";
-            $msg_body = "Kính gửi quý khách,\n\nKhiếu nại của quý khách về việc giao thiếu/hỏng hàng cho Đơn #$order_id đã được Quản trị viên duyệt phương án GIAO BÙ:\n\n"
-                      . "- Ngày giao bù dự kiến: " . date('d/m/Y', strtotime($r_date)) . "\n"
-                      . "- Lời nhắn từ quản lý kho: " . ($resolution_note ?: 'Kho đã lập phiếu xuất xe giao bù cho quý khách.') . "\n\n"
-                      . "Quý khách có thể kiểm tra tình trạng đơn tại trang Theo dõi đơn hàng.";
+            $msg_subj = "[Dispute Resolved #DISP-$dispute_id] Order #$order_id: Redelivery Approved";
+            $msg_body = "Dear Valued Partner,\n\nYour delivery dispute regarding missing/damaged items for Order #$order_id has been approved for REDELIVERY:\n\n"
+                      . "- Scheduled Redelivery Date: " . date('d/m/Y', strtotime($r_date)) . "\n"
+                      . "- Warehouse Manager Note: " . ($resolution_note ?: 'Our warehouse has scheduled a replacement dispatch for your institution.') . "\n\n"
+                      . "You can check your order status anytime on the Order Tracking page.";
             $m_stmt = $conn->prepare("INSERT INTO messages (sender_id, receiver_id, subject, body, created_at) VALUES (?, ?, ?, ?, NOW())");
             $m_stmt->bind_param("iiss", $admin_id, $cust_id, $msg_subj, $msg_body);
             $m_stmt->execute();
@@ -123,7 +123,7 @@ if ($action === 'resolve_dispute') {
         } elseif ($action_type === 'credit_deduction') {
             $new_status = 'resolved_credit';
             if ($deduction_amt <= 0) {
-                throw new Exception("Vui lòng nhập số tiền khấu trừ hợp lệ (lớn hơn 0).");
+                throw new Exception("Please enter a valid deduction amount greater than 0.");
             }
 
             // Deduct debt on users
@@ -139,16 +139,16 @@ if ($action === 'resolve_dispute') {
             $upd->execute();
             $upd->close();
 
-            $log_action_text = "Đã duyệt KHẤU TRỪ CÔNG NỢ " . number_format($deduction_amt, 0, ',', '.') . " ₫ cho khách hàng. Ghi chú: " . $resolution_note;
+            $fmt_money = format_vnd($deduction_amt);
+            $log_action_text = "Approved CREDIT DEDUCTION of " . $fmt_money . " for customer. Note: " . $resolution_note;
 
             // Send notification message to customer
-            $fmt_money = number_format($deduction_amt, 0, ',', '.') . ' ₫';
-            $msg_subj = "✅ [Giải quyết khiếu nại #DISP-$dispute_id] Đơn #$order_id: Duyệt giảm trừ công nợ";
-            $msg_body = "Kính gửi quý khách,\n\nKhiếu nại cho Đơn #$order_id đã được duyệt phương án KHẤU TRỪ TRỰC TIẾP VÀO CÔNG NỢ:\n\n"
-                      . "- Số tiền được giảm trừ: " . $fmt_money . "\n"
-                      . "- Kỳ áp dụng: Bảng kê đối soát công nợ hiện hành\n"
-                      . "- Ghi chú từ kế toán kho: " . ($resolution_note ?: 'Đã hoàn tất giảm trừ nợ cho căng tin.') . "\n\n"
-                      . "Số dư nợ tín dụng của quý khách đã được cập nhật tương ứng.";
+            $msg_subj = "[Dispute Resolved #DISP-$dispute_id] Order #$order_id: Credit Deduction Approved";
+            $msg_body = "Dear Valued Partner,\n\nYour dispute for Order #$order_id has been resolved via DIRECT TRADE CREDIT DEDUCTION:\n\n"
+                      . "- Deducted Amount: " . $fmt_money . "\n"
+                      . "- Applied Cycle: Current Statement of Account (SOA)\n"
+                      . "- Accounting Note: " . ($resolution_note ?: 'Trade debt balance has been adjusted accordingly.') . "\n\n"
+                      . "Your institutional credit balance has been updated.";
             $m_stmt = $conn->prepare("INSERT INTO messages (sender_id, receiver_id, subject, body, created_at) VALUES (?, ?, ?, ?, NOW())");
             $m_stmt->bind_param("iiss", $admin_id, $cust_id, $msg_subj, $msg_body);
             $m_stmt->execute();
@@ -166,13 +166,13 @@ if ($action === 'resolve_dispute') {
             $upd->execute();
             $upd->close();
 
-            $log_action_text = "Đã TỪ CHỐI khiếu nại. Lý do: " . $resolution_note;
+            $log_action_text = "REJECTED dispute ticket. Reason: " . $resolution_note;
 
             // Send notification message to customer
-            $msg_subj = "ℹ️ [Kết quả khiếu nại #DISP-$dispute_id] Đơn #$order_id: Không đủ điều kiện phê duyệt";
-            $msg_body = "Kính gửi quý khách,\n\nSau khi đối soát camera kho và biên bản giao hàng, khiếu nại của quý khách cho Đơn #$order_id không được phê duyệt:\n\n"
-                      . "- Lý do từ chối: " . ($resolution_note ?: 'Hàng hóa đã bàn giao đầy đủ theo camera đối soát tại kho.') . "\n\n"
-                      . "Nếu cần hỗ trợ thêm, quý khách vui lòng phản hồi trực tiếp qua tin nhắn này.";
+            $msg_subj = "[Dispute Update #DISP-$dispute_id] Order #$order_id: Claim Not Approved";
+            $msg_body = "Dear Valued Partner,\n\nAfter reviewing warehouse CCTV footage and the signed delivery receipt, your dispute claim for Order #$order_id could not be approved:\n\n"
+                      . "- Reason: " . ($resolution_note ?: 'All items were verified and handed over in full per warehouse dispatch records.') . "\n\n"
+                      . "If you need further assistance, please reply directly to this message.";
             $m_stmt = $conn->prepare("INSERT INTO messages (sender_id, receiver_id, subject, body, created_at) VALUES (?, ?, ?, ?, NOW())");
             $m_stmt->bind_param("iiss", $admin_id, $cust_id, $msg_subj, $msg_body);
             $m_stmt->execute();
@@ -180,7 +180,7 @@ if ($action === 'resolve_dispute') {
         }
 
         // Log into order_logs
-        $audit_note = "[XỬ LÝ KHIẾU NẠI #DISP-$dispute_id]: " . $log_action_text;
+        $audit_note = "[DISPUTE RESOLUTION #DISP-$dispute_id]: " . $log_action_text;
         $l_stmt = $conn->prepare("
             INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at)
             VALUES (?, ?, 'delivered', 'delivered', 'paid', 'paid', ?, NOW())
@@ -192,13 +192,13 @@ if ($action === 'resolve_dispute') {
         $conn->commit();
         echo json_encode([
             'status' => 'success',
-            'message' => 'Khiếu nại #DISP-' . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . ' đã được giải quyết thành công!'
+            'message' => 'Dispute ticket #DISP-' . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . ' has been resolved successfully!'
         ]);
         exit;
 
     } catch (Exception $e) {
         $conn->rollback();
-        echo json_encode(['status' => 'error', 'message' => 'Lỗi xử lý: ' . $e->getMessage()]);
+        echo json_encode(['status' => 'error', 'message' => 'Processing error: ' . $e->getMessage()]);
         exit;
     }
 }

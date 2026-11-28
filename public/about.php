@@ -31,139 +31,68 @@ include INCLUDES_PATH . '/header.php';
                 </div>
                 <div class="col-lg-6">
                     <h2 class="noo-sh-title-top">We are <span>Dong Khoi Store</span></h2>
-                    <p>"Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam, eaque ipsa quae ab illo inventore veritatis et quasi architecto beatae vitae dicta sunt explicabo. Nemo enim ipsam
-                        voluptatem quia voluptas sit aspernatur aut odit aut fugit, sed quia consequuntur magni dolores eos qui ratione voluptatem sequi nesciunt. Neque porro quisquam est, qui dolorem ipsum quia dolor sit amet, consectetur, adipisci velit,
-                        sed quia non numquam eius modi tempora incidunt ut labore et dolore magnam aliquam quaerat voluptatem. Ut enim ad minima veniam, quis nostrum exercitationem ullam corporis suscipit laboriosam, nisi ut aliquid ex ea commodi consequatur?
-                        Quis autem vel eum iure reprehenderit qui in ea voluptate velit esse quam nihil molestiae consequatur.</p>
-                    <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.</p>
-					<a class="btn hvr-hover" href="#">Read More</a>
+                    <p><strong>Dong Khoi Store</strong> is a specialized B2B FMCG &amp; packaged food distribution hub operating from our central multi-zone warehouse in <strong>Ninh Kieu District, Can Tho City</strong>. We bridge the supply gap for school canteens, university cafeterias, industrial dining halls, and local wholesale distributors across Can Tho.</p>
+                    <p>Every SKU in our catalog — spanning Beverages, Canned Goods, Fresh &amp; Frozen Foods, and Dry Pantry Goods — is tracked by batch number, expiration date, and official Food Safety Certification (ATTP). Whether you order flexible small quantities via GHN Express or full-case standing contracts with our 30-day monthly trade credit and free scheduled fleet deliveries, Dong Khoi Store guarantees transparent wholesale pricing and on-time cold-chain fulfillment.</p>
+                    <a class="btn hvr-hover" href="<?= BASE_URL ?>/public/shop.php">Explore Wholesale Catalog</a>
                 </div>
             </div>
             <div class="row my-5">
                 <div class="col-sm-6 col-lg-4">
                     <div class="service-block-inner">
-                        <h3>We are Trusted</h3>
-                        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. </p>
+                        <h3>3-Zone Cold-Chain WMS</h3>
+                        <p>Dedicated Ambient, Chilled (0–4°C), and Frozen (-18°C) storage zones in Can Tho City with strict lot/expiry traceability and ATTP documentation.</p>
                     </div>
                 </div>
                 <div class="col-sm-6 col-lg-4">
                     <div class="service-block-inner">
-                        <h3>We are Professional</h3>
-                        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. </p>
+                        <h3>Two-Tier B2B &amp; Retail</h3>
+                        <p>Tailored workflows for Tier-1 Wholesale Distributors (full-case MOQ, 5–20% volume tiers, Master Contracts, 30-day credit) and Tier-2 Canteens (flexible packs &amp; instant checkout).</p>
                     </div>
                 </div>
                 <div class="col-sm-6 col-lg-4">
                     <div class="service-block-inner">
-                        <h3>We are Expert</h3>
-                        <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. </p>
+                        <h3>Reliable Can Tho Delivery</h3>
+                        <p>Zero-fee scheduled B2B fleet batches for contract partners, internal truck dispatch for heavy wholesale orders, and GHN Express for rapid small-parcel restocks.</p>
                     </div>
                 </div>
             </div>
             <div class="row my-4">
                 <div class="col-12">
-                    <h2 class="noo-sh-title">Meet Our Team</h2>
+                    <h2 class="noo-sh-title">Our Operations Team</h2>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-sm-6 col-lg-4">
                     <div class="hover-team">
-                        <div class="our-team"> <img src="<?= asset_img('images/img-1.jpg') ?>" alt="Team member" />
+                        <div class="our-team"> <img src="<?= asset_img('images/img-1.jpg') ?>" alt="Warehouse Director" />
                             <div class="team-content">
-                                <h3 class="title">Williamson</h3> <span class="post">Web Developer</span> </div>
-                            <ul class="social">
-                                <li>
-                                    <a href="#" class="fab fa-facebook"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-twitter"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-google-plus"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-youtube"></a>
-                                </li>
-                            </ul>
-                            <div class="icon"> <i class="fa fa-plus" aria-hidden="true"></i> </div>
+                                <h3 class="title">Warehouse &amp; WMS</h3> <span class="post">Can Tho Central Hub</span> </div>
+                            <div class="icon"> <i class="fa fa-warehouse" aria-hidden="true"></i> </div>
                         </div>
                         <div class="team-description">
-                            <p>Professional warehousing and distribution coordinator.</p>
+                            <p>Oversees 3-zone inventory control, lot/expiry verification, and full-case picking manifests.</p>
                         </div>
                         <hr class="my-0"> </div>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-sm-6 col-lg-4">
                     <div class="hover-team">
-                        <div class="our-team"> <img src="<?= asset_img('images/img-2.jpg') ?>" alt="Team member" />
+                        <div class="our-team"> <img src="<?= asset_img('images/img-2.jpg') ?>" alt="B2B Account Manager" />
                             <div class="team-content">
-                                <h3 class="title">Kristiana</h3> <span class="post">Web Developer</span> </div>
-                            <ul class="social">
-                                <li>
-                                    <a href="#" class="fab fa-facebook"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-twitter"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-google-plus"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-youtube"></a>
-                                </li>
-                            </ul>
-                            <div class="icon"> <i class="fa fa-plus" aria-hidden="true"></i> </div>
+                                <h3 class="title">B2B Contracts &amp; Credit</h3> <span class="post">Partner Success</span> </div>
+                            <div class="icon"> <i class="fa fa-handshake" aria-hidden="true"></i> </div>
                         </div>
                         <div class="team-description">
-                            <p>Canteen procurement and quality assurance manager.</p>
+                            <p>Manages distributor onboarding, Master Supply Agreements, and monthly 30-day SOA reconciliation.</p>
                         </div>
                         <hr class="my-0"> </div>
                 </div>
-                <div class="col-sm-6 col-lg-3">
+                <div class="col-sm-6 col-lg-4">
                     <div class="hover-team">
-                        <div class="our-team"> <img src="<?= asset_img('images/img-3.jpg') ?>" alt="Team member" />
+                        <div class="our-team"> <img src="<?= asset_img('images/img-3.jpg') ?>" alt="Fleet Dispatch Lead" />
                             <div class="team-content">
-                                <h3 class="title">Steve Thomas</h3> <span class="post">Web Developer</span> </div>
-                            <ul class="social">
-                                <li>
-                                    <a href="#" class="fab fa-facebook"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-twitter"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-google-plus"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-youtube"></a>
-                                </li>
-                            </ul>
-                            <div class="icon"> <i class="fa fa-plus" aria-hidden="true"></i> </div>
+                                <h3 class="title">Fleet &amp; GHN Logistics</h3> <span class="post">Delivery Operations</span> </div>
+                            <div class="icon"> <i class="fa fa-truck" aria-hidden="true"></i> </div>
                         </div>
                         <div class="team-description">
-                            <p>Logistics dispatch and express delivery supervisor.</p>
-                        </div>
-                        <hr class="my-0"> </div>
-                </div>
-                <div class="col-sm-6 col-lg-3">
-                    <div class="hover-team">
-                        <div class="our-team"> <img src="<?= asset_img('images/img-1.jpg') ?>" alt="Team member" />
-                            <div class="team-content">
-                                <h3 class="title">Williamson</h3> <span class="post">Web Developer</span> </div>
-                            <ul class="social">
-                                <li>
-                                    <a href="#" class="fab fa-facebook"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-twitter"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-google-plus"></a>
-                                </li>
-                                <li>
-                                    <a href="#" class="fab fa-youtube"></a>
-                                </li>
-                            </ul>
-                            <div class="icon"> <i class="fa fa-plus" aria-hidden="true"></i> </div>
-                        </div>
-                        <div class="team-description">
-                            <p>Lorem ipsum dolor sit amet, consectetur adipiscing elit. Praesent urna diam, maximus ut ullamcorper quis, placerat id eros. Duis semper justo sed condimentum rutrum. Nunc tristique purus turpis. Maecenas vulputate. </p>
+                            <p>Coordinates weekly Can Tho fleet consolidations, express GHN dispatches, and delivery claim resolutions.</p>
                         </div>
                         <hr class="my-0"> </div>
                 </div>

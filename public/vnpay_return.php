@@ -5,11 +5,11 @@
  * Dong Khoi Store (B2B FMCG Hub)
  */
 
-if (!defined('ROOT_PATH')) { 
-    require_once __DIR__ . '/../bootstrap.php'; 
+if (!defined('ROOT_PATH')) {
+    require_once __DIR__ . '/../bootstrap.php';
 }
-if (session_status() === PHP_SESSION_NONE) { 
-    session_start(); 
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
 }
 
 require_once ROOT_PATH . '/app/config/db_connect.php';
@@ -31,6 +31,9 @@ $payDate       = $result['payDate'];
 $message       = $result['message'];
 
 $order = null;
+$isPartialDepositOrder = false;
+$deferredDebtAmount = 0.0;
+
 if ($orderId > 0) {
     $conn = getDbConnection();
     $stmt = $conn->prepare("SELECT o.*, u.username, u.email FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ? LIMIT 1");
@@ -44,41 +47,79 @@ if ($orderId > 0) {
         $stmt->close();
     }
 
+    if ($order) {
+        $isPartialDepositOrder = (($order['payment_mode'] ?? '') === 'partial_deposit' && (float)$order['deposit_amount'] > 0);
+        $deferredDebtAmount = max(0.0, (float)$order['total_amount'] - (float)$order['deposit_amount']);
+    }
+
     // Process valid & successful transaction
     if ($isValid && $isSuccess && $order) {
         if ($order['payment_status'] !== 'paid') {
-            // Update order status to paid and processing
-            $up_stmt = $conn->prepare("UPDATE orders SET payment_status = 'paid', status = 'processing', payment_method = 'vnpay' WHERE id = ?");
-            if ($up_stmt) {
-                $up_stmt->bind_param("i", $orderId);
-                $up_stmt->execute();
-                $up_stmt->close();
+            $uid = (int)$order['user_id'];
+
+            if ($isPartialDepositOrder) {
+                if ($order['status'] === 'pending') {
+                    $up_stmt = $conn->prepare("UPDATE orders SET status = 'processing', payment_method = 'vnpay' WHERE id = ? AND status = 'pending'");
+                    if ($up_stmt) {
+                        $up_stmt->bind_param("i", $orderId);
+                        $up_stmt->execute();
+                        if ($up_stmt->affected_rows > 0) {
+                            require_once ROOT_PATH . '/app/services/CreditManagementService.php';
+                            $creditSvc = new CreditManagementService($conn);
+                            $creditSvc->recordDebt($uid, $deferredDebtAmount);
+
+                            $log_text = "VNPAY Security Deposit paid (" . format_vnd($amount) . ", TranNo: {$transactionNo}). Deferred " . format_vnd($deferredDebtAmount) . " to SOA.";
+                            $log_stmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, 'pending', 'processing', 'unpaid', 'unpaid', ?, NOW())");
+                            if ($log_stmt) {
+                                $log_stmt->bind_param("iis", $orderId, $uid, $log_text);
+                                $log_stmt->execute();
+                                $log_stmt->close();
+                            }
+                        }
+                        $up_stmt->close();
+                    }
+                }
+            } else {
+                $up_stmt = $conn->prepare("UPDATE orders SET payment_status = 'paid', status = 'processing', payment_method = 'vnpay' WHERE id = ?");
+                if ($up_stmt) {
+                    $up_stmt->bind_param("i", $orderId);
+                    $up_stmt->execute();
+                    $up_stmt->close();
+                }
+
+                $log_text = "VNPAY Payment successful (TranNo: {$transactionNo}, Bank: {$bankCode})";
+                $log_stmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, ?, 'processing', ?, 'paid', ?, NOW())");
+                if ($log_stmt) {
+                    $old_st = $order['status'];
+                    $old_pay = $order['payment_status'];
+                    $log_stmt->bind_param("iisss", $orderId, $uid, $old_st, $old_pay, $log_text);
+                    $log_stmt->execute();
+                    $log_stmt->close();
+                }
             }
 
-            // Write order log
-            $log_text = "VNPAY Payment successful (TranNo: {$transactionNo}, Bank: {$bankCode})";
-            $log_stmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, ?, 'processing', ?, 'paid', ?, NOW())");
-            if ($log_stmt) {
-                $uid = $order['user_id'];
-                $old_st = $order['status'];
-                $old_pay = $order['payment_status'];
-                $log_stmt->bind_param("iisss", $orderId, $uid, $old_st, $old_pay, $log_text);
-                $log_stmt->execute();
-                $log_stmt->close();
-            }
-
-            // Clear session cart
             unset($_SESSION['cart']);
         }
     } elseif ($isValid && !$isSuccess && $order) {
-        // Record log for failed/cancelled payment
-        $log_text = "VNPAY Payment failed or cancelled: " . $message;
-        $log_stmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())");
+        // Release reserved warehouse stock if pending gateway order was cancelled/failed
+        if ($order['status'] === 'pending' && $order['payment_status'] === 'unpaid') {
+            $conn->query("UPDATE orders SET status = 'cancelled' WHERE id = $orderId AND status = 'pending'");
+            $it_res = $conn->query("SELECT product_id, quantity, unit_ratio FROM order_items WHERE order_id = $orderId");
+            if ($it_res) {
+                while ($it = $it_res->fetch_assoc()) {
+                    $restore = intval($it['quantity']) * max(1, intval($it['unit_ratio'] ?? 1));
+                    $conn->query("UPDATE products SET stock_quantity = stock_quantity + $restore WHERE id = " . intval($it['product_id']));
+                }
+            }
+        }
+
+        $log_text = "VNPAY Payment failed or cancelled (Stock Restored): " . $message;
+        $log_stmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, ?, 'cancelled', ?, ?, ?, NOW())");
         if ($log_stmt) {
             $uid = $order['user_id'];
             $st = $order['status'];
             $pay = $order['payment_status'];
-            $log_stmt->bind_param("iisssss", $orderId, $uid, $st, $st, $pay, $pay, $log_text);
+            $log_stmt->bind_param("iissss", $orderId, $uid, $st, $pay, $pay, $log_text);
             $log_stmt->execute();
             $log_stmt->close();
         }
@@ -114,8 +155,12 @@ include INCLUDES_PATH . '/header.php';
                             <div style="width: 76px; height: 76px; border-radius: 50%; background: rgba(255,255,255,0.2); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 12px; font-size: 38px;">
                                 <i class="fas fa-check-circle"></i>
                             </div>
-                            <h3 class="font-weight-bold mb-1 text-white">Payment Successful!</h3>
-                            <p class="mb-0 text-white-50 small">Your wholesale order has been confirmed and paid via VNPAY Sandbox</p>
+                            <h3 class="font-weight-bold mb-1 text-white"><?= $isPartialDepositOrder ? 'Security Deposit Paid!' : 'Payment Successful!' ?></h3>
+                            <p class="mb-0 text-white-50 small">
+                                <?= $isPartialDepositOrder
+                                    ? 'Your B2B order is confirmed; remaining balance deferred to Statement of Account'
+                                    : 'Your wholesale order has been confirmed and paid via VNPAY Sandbox' ?>
+                            </p>
                         </div>
 
                         <div class="card-body p-4">
@@ -135,9 +180,15 @@ include INCLUDES_PATH . '/header.php';
                                             <td class="font-weight-bold text-primary">#<?= htmlspecialchars($orderId) ?></td>
                                         </tr>
                                         <tr>
-                                            <td class="bg-light font-weight-bold">Amount Paid</td>
+                                            <td class="bg-light font-weight-bold">Amount Paid Today</td>
                                             <td class="font-weight-bold text-success" style="font-size: 16px;"><?= format_vnd($amount) ?></td>
                                         </tr>
+                                        <?php if ($isPartialDepositOrder): ?>
+                                        <tr>
+                                            <td class="bg-light font-weight-bold">Deferred to B2B SOA</td>
+                                            <td class="font-weight-bold text-primary"><?= format_vnd($deferredDebtAmount) ?></td>
+                                        </tr>
+                                        <?php endif; ?>
                                         <tr>
                                             <td class="bg-light font-weight-bold">VNPAY Transaction No.</td>
                                             <td><code><?= htmlspecialchars($transactionNo ?: 'N/A') ?></code></td>
@@ -158,7 +209,13 @@ include INCLUDES_PATH . '/header.php';
                                         <?php endif; ?>
                                         <tr>
                                             <td class="bg-light font-weight-bold">Payment Status</td>
-                                            <td><span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> Paid (Completed)</span></td>
+                                            <td>
+                                                <?php if ($isPartialDepositOrder): ?>
+                                                    <span class="badge badge-info px-2 py-1"><i class="fas fa-shield-alt mr-1"></i> Deposit Paid &bull; Balance on SOA</span>
+                                                <?php else: ?>
+                                                    <span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> Paid (Completed)</span>
+                                                <?php endif; ?>
+                                            </td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -166,7 +223,7 @@ include INCLUDES_PATH . '/header.php';
 
                             <div class="mt-4 p-3 rounded" style="background: #f8fafc; border: 1px dashed #cbd5e1;">
                                 <div class="small text-muted">
-                                    <i class="fas fa-info-circle text-info mr-1"></i> <strong>Next Step:</strong> Dong Khoi Store warehouse team will prepare packaging according to your FMCG wholesale specifications and hand over packages to Giao Hàng Nhanh (GHN) logistics.
+                                    <i class="fas fa-info-circle text-info mr-1"></i> <strong>Next Step:</strong> Dong Khoi Store warehouse team will prepare packaging according to your FMCG wholesale specifications and hand over packages to GHN Express logistics or your scheduled B2B fleet batch.
                                 </div>
                             </div>
 
@@ -212,7 +269,7 @@ include INCLUDES_PATH . '/header.php';
                                         </tr>
                                         <tr>
                                             <td class="bg-light font-weight-bold">Status</td>
-                                            <td><span class="badge badge-warning text-dark"><i class="fas fa-clock mr-1"></i> Unpaid</span></td>
+                                            <td><span class="badge badge-secondary"><i class="fas fa-undo mr-1"></i> Cancelled (Stock Released)</span></td>
                                         </tr>
                                     </tbody>
                                 </table>
@@ -220,11 +277,8 @@ include INCLUDES_PATH . '/header.php';
                             <?php endif; ?>
 
                             <div class="d-flex justify-content-between align-items-center mt-4 flex-wrap" style="gap: 10px;">
-                                <a href="<?= BASE_URL ?>/public/checkout.php" class="btn btn-outline-danger px-4">
-                                    <i class="fas fa-redo mr-1"></i> Try Checkout Again
-                                </a>
                                 <a href="<?= BASE_URL ?>/index.php" class="btn btn-secondary px-4">
-                                    <i class="fas fa-home mr-1"></i> Return Home
+                                    <i class="fas fa-home mr-1"></i> Return to Catalog
                                 </a>
                             </div>
                         </div>

@@ -19,7 +19,7 @@ if (isset($_REQUEST['action'])) {
     if ($action === 'add') {
         // 1. Validate ID
         if ($id <= 0) {
-            $err_msg = 'Sản phẩm không hợp lệ.';
+            $err_msg = 'Invalid product selected.';
             if ($is_ajax) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['status' => 'error', 'message' => $err_msg]);
@@ -39,7 +39,7 @@ if (isset($_REQUEST['action'])) {
         $stmt_p->close();
 
         if (!$p_row) {
-            $err_msg = 'Sản phẩm không tồn tại trong hệ thống.';
+            $err_msg = 'Product does not exist in the catalog.';
             if ($is_ajax) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['status' => 'error', 'message' => $err_msg]);
@@ -51,7 +51,7 @@ if (isset($_REQUEST['action'])) {
         }
 
         if (($p_row['status'] ?? '') !== 'active' || ($p_row['approval_status'] ?? '') !== 'approved') {
-            $err_msg = 'Sản phẩm hiện không khả dụng để đặt hàng.';
+            $err_msg = 'This product is currently unavailable for ordering.';
             if ($is_ajax) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['status' => 'error', 'message' => $err_msg]);
@@ -65,7 +65,7 @@ if (isset($_REQUEST['action'])) {
         // 3. Validate Quantity
         $raw_qty = $_REQUEST['qty'] ?? 1;
         if (!is_numeric($raw_qty) || intval($raw_qty) <= 0 || intval($raw_qty) != floatval($raw_qty)) {
-            $err_msg = 'Số lượng sản phẩm không hợp lệ (phải là số nguyên dương lớn hơn 0).';
+            $err_msg = 'Invalid quantity (must be a positive whole number greater than 0).';
             if ($is_ajax) {
                 header('Content-Type: application/json; charset=utf-8');
                 echo json_encode(['status' => 'error', 'message' => $err_msg]);
@@ -77,15 +77,30 @@ if (isset($_REQUEST['action'])) {
         }
         $qty = intval($raw_qty);
 
-        // 4. Validate Packaging Unit
-        $sale_units = get_product_sale_units($p_row);
+        // 4. Validate Packaging Unit & Tier MOQ
+        $buyer_tier = get_current_buyer_tier();
+        $sale_units = get_product_sale_units($p_row, $buyer_tier);
         if (empty($unit) || !isset($sale_units[$unit])) {
             $default_key = isset($sale_units['pack']) && !empty($sale_units['pack']['is_default']) ? 'pack' : 'box';
             $unit = isset($sale_units[$default_key]) ? $default_key : key($sale_units);
         }
         $unit_info = $sale_units[$unit];
         $unit_ratio = intval($unit_info['ratio'] ?? 1);
+        $min_unit_qty = max(1, intval($unit_info['min_qty'] ?? 1));
         $cart_key = build_cart_key($id, $unit);
+
+        $existing_in_this_key = intval($_SESSION['cart'][$cart_key] ?? 0);
+        if (($existing_in_this_key + $qty) < $min_unit_qty) {
+            $err_msg = "Wholesale Distributor MOQ: Minimum order for '{$p_row['name']}' is {$min_unit_qty} {$unit_info['name']}(s).";
+            if ($is_ajax) {
+                header('Content-Type: application/json; charset=utf-8');
+                echo json_encode(['status' => 'error', 'message' => $err_msg]);
+                exit;
+            }
+            $_SESSION['error'] = $err_msg;
+            header("Location: " . BASE_URL . "/public/shop-detail.php?id=" . $id);
+            exit;
+        }
 
         // 5. Stock Validation (Strict Warehouse Stock Limit)
         $is_storable = (!isset($p_row['storage_type']) || $p_row['storage_type'] !== 'non_storable');
@@ -93,7 +108,7 @@ if (isset($_REQUEST['action'])) {
 
         if ($is_storable) {
             if ($stock_quantity <= 0) {
-                $err_msg = "Sản phẩm '{$p_row['name']}' hiện đã hết hàng trong kho.";
+                $err_msg = "Product '{$p_row['name']}' is currently out of stock.";
                 if ($is_ajax) {
                     header('Content-Type: application/json; charset=utf-8');
                     echo json_encode(['status' => 'error', 'message' => $err_msg]);
@@ -131,12 +146,12 @@ if (isset($_REQUEST['action'])) {
 
                 if ($existing_base_in_cart > 0) {
                     if ($max_can_add > 0) {
-                        $err_msg = "Không thể thêm: Giỏ hàng đã có {$existing_qty_this_unit} {$unit_info['name']}. Kho chỉ còn tổng cộng {$max_unit_in_stock} {$unit_info['name']} (Bạn chỉ có thể thêm tối đa {$max_can_add} {$unit_info['name']} nữa).";
+                        $err_msg = "Cannot add: Cart already has {$existing_qty_this_unit} {$unit_info['name']}. Only {$max_unit_in_stock} {$unit_info['name']} available in warehouse (you can add up to {$max_can_add} more {$unit_info['name']}).";
                     } else {
-                        $err_msg = "Không thể thêm: Giỏ hàng đã chứa tối đa số lượng có trong kho ({$max_unit_in_stock} {$unit_info['name']}).";
+                        $err_msg = "Cannot add: Your cart already holds the maximum available warehouse stock ({$max_unit_in_stock} {$unit_info['name']}).";
                     }
                 } else {
-                    $err_msg = "Số lượng yêu cầu ({$qty} {$unit_info['name']}) vượt quá số lượng tồn kho khả dụng ({$max_unit_in_stock} {$unit_info['name']}).";
+                    $err_msg = "Requested quantity ({$qty} {$unit_info['name']}) exceeds available warehouse stock ({$max_unit_in_stock} {$unit_info['name']}).";
                 }
 
                 if ($is_ajax) {
@@ -186,7 +201,7 @@ if (isset($_REQUEST['action'])) {
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'status' => 'success', 
-                'message' => 'Thêm vào giỏ hàng thành công',
+                'message' => 'Added to cart successfully',
                 'cart_count' => $header_cart_count,
                 'cart_html' => $html
             ]);
@@ -210,10 +225,10 @@ if (isset($_REQUEST['action'])) {
         if (!isset($_POST['qty']) || !is_array($_POST['qty'])) {
             if ($is_ajax) {
                 header('Content-Type: application/json; charset=utf-8');
-                echo json_encode(['status' => 'error', 'message' => 'Dữ liệu cập nhật giỏ hàng không hợp lệ.']);
+                echo json_encode(['status' => 'error', 'message' => 'Invalid cart update payload.']);
                 exit;
             }
-            $_SESSION['error'] = 'Dữ liệu không hợp lệ.';
+            $_SESSION['error'] = 'Invalid cart update data.';
             header("Location: cart.php");
             exit;
         }
@@ -227,7 +242,7 @@ if (isset($_REQUEST['action'])) {
             if ($pid <= 0) continue;
 
             if (!is_numeric($raw_q) || intval($raw_q) < 0) {
-                $warning_messages[] = "Số lượng nhập không hợp lệ cho sản phẩm #$pid.";
+                $warning_messages[] = "Invalid quantity entered for product #$pid.";
                 continue;
             }
             $clean_q = intval($raw_q);
@@ -266,15 +281,21 @@ if (isset($_REQUEST['action'])) {
             $sale_units = get_product_sale_units($prow);
             $u_info = $sale_units[$unit_choice] ?? reset($sale_units);
             $u_ratio = intval($u_info['ratio'] ?? 1);
+            $min_avail_qty = max(1, intval($u_info['min_qty'] ?? 1));
+
+            if ($q < $min_avail_qty) {
+                $q = $min_avail_qty;
+                $warning_messages[] = "Wholesale MOQ applied: '{$prow['name']}' set to minimum {$min_avail_qty} {$u_info['name']}(s).";
+            }
 
             if ($is_storable) {
                 $max_avail = floor($stock_qty / $u_ratio);
                 if ($q > $max_avail) {
                     $q = $max_avail;
                     if ($max_avail > 0) {
-                        $warning_messages[] = "Số lượng của '{$prow['name']}' đã được tự động điều chỉnh về mức tồn kho tối đa khả dụng ({$max_avail} {$u_info['name']}).";
+                        $warning_messages[] = "Quantity for '{$prow['name']}' was automatically adjusted to maximum available stock ({$max_avail} {$u_info['name']}).";
                     } else {
-                        $warning_messages[] = "Sản phẩm '{$prow['name']}' đã hết hàng trong kho và được gỡ khỏi giỏ hàng.";
+                        $warning_messages[] = "Product '{$prow['name']}' is out of stock and was removed from your cart.";
                     }
                 }
             }
@@ -335,7 +356,7 @@ if (isset($_REQUEST['action'])) {
             header('Content-Type: application/json; charset=utf-8');
             echo json_encode([
                 'status' => 'success',
-                'message' => !empty($warning_messages) ? implode(' ', $warning_messages) : 'Giỏ hàng đã được cập nhật tự động',
+                'message' => !empty($warning_messages) ? implode(' ', $warning_messages) : 'Cart updated automatically',
                 'warnings' => $warning_messages,
                 'has_stock_error' => $resolved_cart['has_stock_error'],
                 'stock_error_messages' => $resolved_cart['stock_error_messages'],
@@ -394,7 +415,7 @@ include INCLUDES_PATH . '/header.php';
             <?php endif; ?>
 
             <div id="cartGlobalStockAlert" class="alert alert-danger shadow-sm border-danger mb-4 <?= empty($resolved_cart['has_stock_error']) ? 'd-none' : '' ?>">
-                <h5 class="font-weight-bold mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>Không thể tiến hành thanh toán do có sản phẩm vượt quá tồn kho!</h5>
+                <h5 class="font-weight-bold mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>Cannot proceed to checkout due to insufficient stock!</h5>
                 <ul class="mb-0 pl-3" id="cartGlobalStockAlertList">
                     <?php if (!empty($resolved_cart['stock_error_messages'])): ?>
                         <?php foreach ($resolved_cart['stock_error_messages'] as $errMsg): ?>
@@ -402,7 +423,7 @@ include INCLUDES_PATH . '/header.php';
                         <?php endforeach; ?>
                     <?php endif; ?>
                 </ul>
-                <small class="d-block mt-2 font-weight-bold">Vui lòng điều chỉnh lại số lượng các mặt hàng trên về mức có sẵn trong kho để tiếp tục.</small>
+                <small class="d-block mt-2 font-weight-bold">Please adjust the quantities of the items above within available warehouse limits to continue.</small>
             </div>
 
             <form action="<?= BASE_URL ?>/public/cart.php" method="POST" id="cartForm">
@@ -437,7 +458,7 @@ include INCLUDES_PATH . '/header.php';
                                                         <?php if ($item['is_sufficient_stock']): ?>
                                                             <small class="text-success"><i class="fas fa-check-circle mr-1"></i>In Stock (<?= number_format($item['max_available_qty']) ?> <?= htmlspecialchars($item['unit_name']) ?> available)</small>
                                                         <?php else: ?>
-                                                            <small class="text-danger font-weight-bold"><i class="fas fa-exclamation-triangle mr-1"></i>Không đủ tồn kho (Còn <?= number_format($item['max_available_qty']) ?> <?= htmlspecialchars($item['unit_name']) ?> khả dụng)</small>
+                                                            <small class="text-danger font-weight-bold"><i class="fas fa-exclamation-triangle mr-1"></i>Insufficient stock (Only <?= number_format($item['max_available_qty']) ?> <?= htmlspecialchars($item['unit_name']) ?> available)</small>
                                                         <?php endif; ?>
                                                     </div>
                                                 </div>
@@ -457,11 +478,12 @@ include INCLUDES_PATH . '/header.php';
                                                            size="4" 
                                                            name="qty[<?= htmlspecialchars($item['cart_key']) ?>]" 
                                                            value="<?= $item['cart_qty'] ?>" 
-                                                           min="1" 
+                                                           min="<?= intval($item['min_order_qty'] ?? 1) ?>" 
                                                            max="<?= $item['max_available_qty'] ?>"
                                                            step="1" 
                                                            class="form-control text-center cart-qty-input <?= !$item['is_sufficient_stock'] ? 'is-invalid border-danger' : '' ?>" 
                                                            data-key="<?= $row_key ?>"
+                                                           data-min="<?= intval($item['min_order_qty'] ?? 1) ?>"
                                                            data-max="<?= $item['max_available_qty'] ?>"
                                                            style="font-weight: 600; max-width: 65px; height: auto;">
                                                     <div class="input-group-append">
@@ -472,7 +494,7 @@ include INCLUDES_PATH . '/header.php';
                                                 </div>
                                                 <!-- Inline warning directly under the quantity input box -->
                                                 <div id="row-qty-warning-<?= $row_key ?>" class="text-danger small font-weight-bold mt-1 <?= !$item['is_sufficient_stock'] ? '' : 'd-none' ?>" style="font-size: 11px; line-height: 1.2;">
-                                                    <i class="fas fa-exclamation-triangle mr-1"></i><span class="warning-text">Tối đa: <?= number_format($item['max_available_qty']) ?></span>
+                                                    <i class="fas fa-exclamation-triangle mr-1"></i><span class="warning-text">Max: <?= number_format($item['max_available_qty']) ?></span>
                                                 </div>
                                             </td>
                                             <td class="price-pr">
@@ -507,12 +529,21 @@ include INCLUDES_PATH . '/header.php';
             <?php if(!empty($cart_items)): ?>
             <div class="row my-4">
                 <div class="col-lg-8 col-sm-12">
-                    <div class="alert alert-info">
-                        <strong>Bulk Pricing Tiers:</strong><br>
-                        - Order 20+ units: Save 5%<br>
-                        - Order 50+ units: Save 10%<br>
-                        - Order 100+ units: Save 15%
+                    <?php if (($resolved_cart['buyer_tier'] ?? 'retail') === 'distributor'): ?>
+                    <div class="alert alert-primary border-primary">
+                        <strong><i class="fas fa-truck-loading mr-1"></i> Wholesale Distributor Pricing Schedule (Full-Case Management):</strong><br>
+                        - Order <strong>5 &ndash; 19 cases</strong> (MOQ): Save <strong>5%</strong><br>
+                        - Order <strong>20 &ndash; 49 cases</strong>: Save <strong>10%</strong><br>
+                        - Order <strong>50 &ndash; 99 cases</strong>: Save <strong>15%</strong><br>
+                        - Order <strong>100+ cases</strong>: Save <strong>20%</strong>
                     </div>
+                    <?php else: ?>
+                    <div class="alert alert-info">
+                        <strong><i class="fas fa-shopping-basket mr-1"></i> Retail &amp; Small Canteen Volume Discounts:</strong><br>
+                        - Order 1 &ndash; 19 units (Packs / Trays / Boxes): Standard Price<br>
+                        - Order 20+ units: Save 5% &bull; 50+ units: Save 10% &bull; 100+ units: Save 15%
+                    </div>
+                    <?php endif; ?>
                 </div>
                 <div class="col-lg-4 col-sm-12">
                     <div class="order-box">
@@ -535,8 +566,8 @@ include INCLUDES_PATH . '/header.php';
                 </div>
                 <div class="col-12 d-flex shopping-box" id="checkoutBtnContainer">
                     <?php if (!empty($resolved_cart['has_stock_error'])): ?>
-                        <button type="button" id="btnProceedCheckout" class="ml-auto btn btn-secondary disabled" style="cursor: not-allowed; opacity: 0.65; font-weight: 700; padding: 11px 25px;" disabled title="Vui lòng điều chỉnh số lượng sản phẩm trước khi thanh toán">
-                            <i class="fas fa-ban mr-1"></i> Không thể thanh toán (Vượt tồn kho)
+                        <button type="button" id="btnProceedCheckout" class="ml-auto btn btn-secondary disabled" style="cursor: not-allowed; opacity: 0.65; font-weight: 700; padding: 11px 25px;" disabled title="Please adjust item quantities before checkout">
+                            <i class="fas fa-ban mr-1"></i> Cannot Checkout (Exceeds Stock)
                         </button>
                     <?php else: ?>
                         <a href="<?= BASE_URL ?>/public/checkout.php" id="btnProceedCheckout" class="ml-auto btn hvr-hover">Proceed to Checkout</a> 
@@ -622,7 +653,7 @@ include INCLUDES_PATH . '/footer.php';
                                     }
                                     $('#cartGlobalStockAlertList').html(errList);
                                     $('#cartGlobalStockAlert').removeClass('d-none');
-                                    $('#checkoutBtnContainer').html('<button type="button" id="btnProceedCheckout" class="ml-auto btn btn-secondary disabled" style="cursor: not-allowed; opacity: 0.65; font-weight: 700; padding: 11px 25px;" disabled title="Vui lòng điều chỉnh số lượng sản phẩm trước khi thanh toán"><i class="fas fa-ban mr-1"></i> Không thể thanh toán (Vượt tồn kho)</button>');
+                                    $('#checkoutBtnContainer').html('<button type="button" id="btnProceedCheckout" class="ml-auto btn btn-secondary disabled" style="cursor: not-allowed; opacity: 0.65; font-weight: 700; padding: 11px 25px;" disabled title="Please adjust item quantities before checkout"><i class="fas fa-ban mr-1"></i> Cannot Checkout (Exceeds Stock)</button>');
                                 } else {
                                     $('#cartGlobalStockAlert').addClass('d-none');
                                     $('#cartGlobalStockAlertList').empty();
@@ -639,7 +670,7 @@ include INCLUDES_PATH . '/footer.php';
                                             $input.attr('max', it.max_available_qty);
                                             $input.data('max', it.max_available_qty);
                                             if (!it.is_sufficient_stock) {
-                                                showRowWarning(rowKey, 'Vượt tồn kho (Còn ' + it.stock_available + ')');
+                                                showRowWarning(rowKey, 'Exceeds stock (' + it.stock_available + ' left)');
                                             } else {
                                                 hideRowWarning(rowKey);
                                             }
@@ -662,7 +693,7 @@ include INCLUDES_PATH . '/footer.php';
                                         if (it.is_sufficient_stock) {
                                             stockHtml = '<small class="text-success"><i class="fas fa-check-circle mr-1"></i>In Stock (' + it.stock_available + ' ' + it.unit_name + ' available)</small>';
                                         } else {
-                                            stockHtml = '<small class="text-danger font-weight-bold"><i class="fas fa-exclamation-triangle mr-1"></i>Không đủ tồn kho (Còn ' + it.stock_available + ' ' + it.unit_name + ' khả dụng)</small>';
+                                            stockHtml = '<small class="text-danger font-weight-bold"><i class="fas fa-exclamation-triangle mr-1"></i>Insufficient stock (Only ' + it.stock_available + ' ' + it.unit_name + ' available)</small>';
                                         }
                                         $('#stock-status-' + rowKey).html(stockHtml);
                                     });
@@ -704,7 +735,7 @@ include INCLUDES_PATH . '/footer.php';
                     var maxVal = parseInt($input.attr('max'), 10);
                     var rowKey = $(this).data('key');
                     if (!isNaN(maxVal) && curVal >= maxVal) {
-                        showRowWarning(rowKey, 'Đã đạt tối đa kho (' + maxVal + ')');
+                        showRowWarning(rowKey, 'Max warehouse stock reached (' + maxVal + ')');
                         return;
                     }
                     hideRowWarning(rowKey);
@@ -719,29 +750,33 @@ include INCLUDES_PATH . '/footer.php';
                     var $input = $(this).closest('.input-group').find('.cart-qty-input');
                     if (!$input.length) return;
                     var curVal = parseInt($input.val(), 10) || 1;
+                    var minVal = parseInt($input.attr('min'), 10) || 1;
                     var rowKey = $(this).data('key');
-                    if (curVal > 1) {
+                    if (curVal > minVal) {
                         hideRowWarning(rowKey);
                         $input.val(curVal - 1);
                         clearTimeout(updateTimer);
                         triggerAutoUpdate();
+                    } else if (minVal > 1) {
+                        showRowWarning(rowKey, 'Distributor MOQ: ' + minVal);
                     }
                 });
 
                 // Direct input typing (debounce 400ms)
                 $(document).on('input', '.cart-qty-input', function() {
                     var val = parseInt($(this).val(), 10);
+                    var minVal = parseInt($(this).attr('min'), 10) || 1;
                     var maxVal = parseInt($(this).attr('max'), 10);
                     var rowKey = $(this).data('key');
                     if (!isNaN(maxVal) && val > maxVal) {
-                        showRowWarning(rowKey, 'Số lượng vượt quá tồn kho (Tối đa: ' + maxVal + ')');
-                        $('#checkoutBtnContainer').html('<button type="button" id="btnProceedCheckout" class="ml-auto btn btn-secondary disabled" style="cursor: not-allowed; opacity: 0.65; font-weight: 700; padding: 11px 25px;" disabled title="Vui lòng điều chỉnh số lượng sản phẩm trước khi thanh toán"><i class="fas fa-ban mr-1"></i> Không thể thanh toán (Vượt tồn kho)</button>');
-                    } else if (isNaN(val) || val < 1) {
-                        showRowWarning(rowKey, 'Số lượng tối thiểu là 1');
+                        showRowWarning(rowKey, 'Quantity exceeds stock (Max: ' + maxVal + ')');
+                        $('#checkoutBtnContainer').html('<button type="button" id="btnProceedCheckout" class="ml-auto btn btn-secondary disabled" style="cursor: not-allowed; opacity: 0.65; font-weight: 700; padding: 11px 25px;" disabled title="Please adjust item quantities before checkout"><i class="fas fa-ban mr-1"></i> Cannot Checkout (Exceeds Stock)</button>');
+                    } else if (isNaN(val) || val < minVal) {
+                        showRowWarning(rowKey, 'Minimum quantity is ' + minVal);
                     } else {
                         hideRowWarning(rowKey);
                     }
-                    if (isNaN(val) || val < 1) {
+                    if (isNaN(val) || val < minVal) {
                         return; // Wait while user is typing
                     }
                     clearTimeout(updateTimer);
@@ -751,14 +786,15 @@ include INCLUDES_PATH . '/footer.php';
                 // On change / blur (ensure valid range and trigger immediately)
                 $(document).on('change', '.cart-qty-input', function() {
                     var val = parseInt($(this).val(), 10);
+                    var minVal = parseInt($(this).attr('min'), 10) || 1;
                     var maxVal = parseInt($(this).attr('max'), 10);
                     var rowKey = $(this).data('key');
-                    if (isNaN(val) || val < 1) {
-                        $(this).val(1);
+                    if (isNaN(val) || val < minVal) {
+                        $(this).val(minVal);
                         hideRowWarning(rowKey);
                     } else if (!isNaN(maxVal) && val > maxVal) {
                         $(this).val(maxVal);
-                        showRowWarning(rowKey, 'Tối đa kho: ' + maxVal);
+                        showRowWarning(rowKey, 'Max stock: ' + maxVal);
                     } else {
                         hideRowWarning(rowKey);
                     }

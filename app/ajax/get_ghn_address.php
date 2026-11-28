@@ -76,38 +76,38 @@ if ($response !== false) {
     }
 }
 
-// Fallback for offline/expired sandbox tokens to keep local development and testing resilient
+// Fallback for offline/expired sandbox tokens (scoped to Can Tho City)
 if ($action === 'province') {
     echo json_encode([
         'code' => 200,
-        'message' => 'Success (Local Sandbox Fallback)',
+        'message' => 'Success (Local Can Tho Fallback)',
         'data' => [
-            ['ProvinceID' => 202, 'ProvinceName' => 'Ho Chi Minh'],
-            ['ProvinceID' => 201, 'ProvinceName' => 'Ha Noi'],
-            ['ProvinceID' => 203, 'ProvinceName' => 'Da Nang'],
-            ['ProvinceID' => 204, 'ProvinceName' => 'Binh Duong'],
-            ['ProvinceID' => 205, 'ProvinceName' => 'Dong Nai']
+            ['ProvinceID' => 220, 'ProvinceName' => 'Cần Thơ']
         ]
     ]);
 } elseif ($action === 'district') {
     echo json_encode([
         'code' => 200,
-        'message' => 'Success (Local Sandbox Fallback)',
+        'message' => 'Success (Local Can Tho Fallback)',
         'data' => [
-            ['DistrictID' => 1442, 'DistrictName' => 'District 1'],
-            ['DistrictID' => 1443, 'DistrictName' => 'District 3'],
-            ['DistrictID' => 1444, 'DistrictName' => 'Binh Thanh District'],
-            ['DistrictID' => 1454, 'DistrictName' => 'Thu Duc City']
+            ['DistrictID' => 1572, 'DistrictName' => 'Quận Ninh Kiều'],
+            ['DistrictID' => 1573, 'DistrictName' => 'Quận Bình Thủy'],
+            ['DistrictID' => 1574, 'DistrictName' => 'Quận Cái Răng'],
+            ['DistrictID' => 1575, 'DistrictName' => 'Quận Ô Môn'],
+            ['DistrictID' => 1576, 'DistrictName' => 'Quận Thốt Nốt'],
+            ['DistrictID' => 1916, 'DistrictName' => 'Huyện Phong Điền'],
+            ['DistrictID' => 1917, 'DistrictName' => 'Huyện Cờ Đỏ']
         ]
     ]);
 } elseif ($action === 'ward') {
     echo json_encode([
         'code' => 200,
-        'message' => 'Success (Local Sandbox Fallback)',
+        'message' => 'Success (Local Can Tho Fallback)',
         'data' => [
-            ['WardCode' => '20101', 'WardName' => 'Ben Nghe Ward'],
-            ['WardCode' => '20102', 'WardName' => 'Ben Thanh Ward'],
-            ['WardCode' => '20103', 'WardName' => 'Da Kao Ward']
+            ['WardCode' => '550101', 'WardName' => 'Phường Xuân Khánh'],
+            ['WardCode' => '550102', 'WardName' => 'Phường An Hòa'],
+            ['WardCode' => '550103', 'WardName' => 'Phường Hưng Lợi'],
+            ['WardCode' => '550104', 'WardName' => 'Phường Tân An']
         ]
     ]);
 } else {

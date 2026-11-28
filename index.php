@@ -391,13 +391,13 @@ $flash_sale_items = array_slice($raw_products, 0, 6);
                 <i class="fas fa-search text-primary fa-lg mr-3"></i>
                 <div>
                     <h6 class="mb-0 font-weight-bold text-dark">
-                        Kết quả tìm kiếm cho: "<span class="text-primary"><?= htmlspecialchars($search_query) ?></span>"
+                        Search results for: "<span class="text-primary"><?= htmlspecialchars($search_query) ?></span>"
                     </h6>
-                    <small class="text-muted">Tìm thấy <strong><?= count($products) ?></strong> sản phẩm bán sỉ phù hợp</small>
+                    <small class="text-muted">Found <strong><?= count($products) ?></strong> matching wholesale products</small>
                 </div>
             </div>
             <a href="<?= BASE_URL ?>/index.php#dailyDiscoverSection" class="btn btn-sm btn-outline-secondary font-weight-bold">
-                <i class="fas fa-times mr-1"></i> Bỏ lọc tìm kiếm
+                <i class="fas fa-times mr-1"></i> Clear Search
             </a>
         </div>
         <?php endif; ?>
@@ -500,7 +500,7 @@ $flash_sale_items = array_slice($raw_products, 0, 6);
 
                             <div class="shopee-location-row">
                                 <i class="fas fa-map-marker-alt text-primary"></i>
-                                <span>Dong Khoi Hub - HCMC</span>
+                                <span>Dong Khoi Hub - Can Tho</span>
                             </div>
 
                             <div class="shopee-card-actions">

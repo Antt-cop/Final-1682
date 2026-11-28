@@ -2,11 +2,12 @@
 /**
  * BillingStatementService.php
  * SCM Consolidated Billing & Statement of Account (SOA) Service
- * Reconciles periodic institutional releases and urgent ad-hoc orders into unified settlements.
+ * Standardized Policy: Fixed 30-Day Monthly Cycle — Settlement Cutoff strictly at 18:00 on the 5th of the following month.
  */
 
 require_once __DIR__ . '/../../bootstrap.php';
 require_once __DIR__ . '/CreditManagementService.php';
+require_once __DIR__ . '/StandingAgreementService.php';
 
 class BillingStatementService {
     private $conn;
@@ -15,6 +16,39 @@ class BillingStatementService {
     public function __construct($conn = null) {
         $this->conn = $conn ?: getDbConnection();
         $this->creditService = new CreditManagementService($this->conn);
+        // Ensure due_at column exists via StandingAgreementService schema check
+        new StandingAgreementService($this->conn);
+        $this->refreshAllOverdueStatements();
+    }
+
+    /**
+     * Compute the exact 5th-of-following-month 18:00 settlement cutoff for a given cycle_end date
+     */
+    public static function calculateMonthlyCutoff(string $cycleEnd): array {
+        $endTs = strtotime($cycleEnd) ?: time();
+        $nextMonthFirst = strtotime('first day of next month', strtotime(date('Y-m-01', $endTs)));
+        $dueDate = date('Y-m-05', $nextMonthFirst);
+        $dueAt   = $dueDate . ' 18:00:00';
+        return [
+            'due_date' => $dueDate,
+            'due_at'   => $dueAt
+        ];
+    }
+
+    /**
+     * Automatically mark statements past 18:00 on the 5th as 'overdue'
+     */
+    public function refreshAllOverdueStatements(): void {
+        try {
+            $chk = $this->conn->query("SHOW COLUMNS FROM billing_statements LIKE 'due_at'");
+            if ($chk && $chk->num_rows > 0) {
+                @$this->conn->query("UPDATE billing_statements SET status = 'overdue' WHERE status IN ('issued', 'partially_paid') AND NOW() > COALESCE(due_at, CONCAT(due_date, ' 18:00:00'))");
+            } else {
+                @$this->conn->query("UPDATE billing_statements SET status = 'overdue' WHERE status IN ('issued', 'partially_paid') AND NOW() > CONCAT(due_date, ' 18:00:00')");
+            }
+        } catch (\Throwable $e) {
+            // Ignore if table not yet migrated
+        }
     }
 
     /**
@@ -24,7 +58,8 @@ class BillingStatementService {
         $stmt = $this->conn->prepare("
             SELECT s.*, 
                    COUNT(o.id) AS total_orders_count,
-                   DATEDIFF(s.due_date, CURDATE()) AS days_until_due
+                   COALESCE(s.due_at, CONCAT(s.due_date, ' 18:00:00')) AS cutoff_datetime,
+                   TIMESTAMPDIFF(HOUR, NOW(), COALESCE(s.due_at, CONCAT(s.due_date, ' 18:00:00'))) AS hours_until_due
             FROM billing_statements s
             LEFT JOIN orders o ON o.statement_id = s.id
             WHERE s.user_id = ?
@@ -47,6 +82,7 @@ class BillingStatementService {
     public function getStatementDetails(int $statementId): ?array {
         $stmt = $this->conn->prepare("
             SELECT s.*, 
+                   COALESCE(s.due_at, CONCAT(s.due_date, ' 18:00:00')) AS cutoff_datetime,
                    u.username, u.email, u.institution_name, u.contact_phone, u.shipping_address,
                    a.agreement_code, a.title AS agreement_title
             FROM billing_statements s
@@ -60,7 +96,6 @@ class BillingStatementService {
         $statement = $res->fetch_assoc();
         if (!$statement) return null;
 
-        // Fetch associated orders
         $orderStmt = $this->conn->prepare("
             SELECT o.*, b.batch_code, b.scheduled_date AS batch_delivery_date
             FROM orders o
@@ -74,7 +109,6 @@ class BillingStatementService {
         $orders = [];
 
         while ($o = $orderRes->fetch_assoc()) {
-            // Fetch items
             $itemStmt = $this->conn->prepare("
                 SELECT oi.*, p.name AS product_name, p.sku, p.unit_type, p.box_unit
                 FROM order_items oi
@@ -97,15 +131,25 @@ class BillingStatementService {
     }
 
     /**
-     * Generate a new cycle Statement of Account for unsettled orders
+     * Generate a 30-day cycle Statement of Account with fixed cutoff at 18:00 on the 5th of the following month
      */
     public function generateCycleStatement(int $userId, string $cycleStart, string $cycleEnd, ?int $agreementId = null): ?int {
-        // Query unbilled deferred orders
+        if ($agreementId === null) {
+            $agrRes = $this->conn->query("SELECT id FROM standing_agreements WHERE user_id = $userId ORDER BY FIELD(status, 'active', 'paused'), id DESC LIMIT 1");
+            if ($agrRes && $ar = $agrRes->fetch_assoc()) {
+                $agreementId = (int)$ar['id'];
+            }
+        }
+
+        // Query unbilled deferred orders (exclude cancelled/returned or unpaid-deposit pending orders)
         $stmt = $this->conn->prepare("
             SELECT id, total_amount, deposit_amount
             FROM orders
             WHERE user_id = ?
               AND payment_mode IN ('deferred_to_cycle', 'partial_deposit')
+              AND payment_status = 'unpaid'
+              AND status NOT IN ('cancelled', 'returned')
+              AND NOT (payment_mode = 'partial_deposit' AND status = 'pending')
               AND statement_id IS NULL
               AND DATE(created_at) BETWEEN ? AND ?
         ");
@@ -122,25 +166,40 @@ class BillingStatementService {
         }
 
         if (empty($orders)) {
-            return null; // No unbilled orders found for this cycle
+            return null;
         }
 
-        $code = sprintf("SOA-%s-%s", date('Ym'), strtoupper(substr(uniqid(), -4)));
-        $dueDate = date('Y-m-d', strtotime('+10 days'));
+        $cycleMonthTag = date('Ym', strtotime($cycleEnd) ?: time());
+        $code = sprintf("SOA-%s-%s", $cycleMonthTag, strtoupper(substr(uniqid(), -4)));
+        $cutoff = self::calculateMonthlyCutoff($cycleEnd);
+        $dueDate = $cutoff['due_date'];
+        $dueAt   = $cutoff['due_at'];
+        $initStatus = (strtotime($dueAt) < time()) ? 'overdue' : 'issued';
+        $notes = "30-day monthly consolidated SOA. Settlement strictly due by 18:00 on " . date('d/m/Y', strtotime($dueDate)) . ".";
 
-        $insertStmt = $this->conn->prepare("
-            INSERT INTO billing_statements 
-            (statement_code, user_id, agreement_id, cycle_start, cycle_end, total_amount, paid_amount, due_date, status, notes)
-            VALUES (?, ?, ?, ?, ?, ?, 0.00, ?, 'issued', 'Consolidated periodic statement of account.')
-        ");
-        $insertStmt->bind_param("siissds", $code, $userId, $agreementId, $cycleStart, $cycleEnd, $totalDeferred, $dueDate);
+        $chkDueAt = $this->conn->query("SHOW COLUMNS FROM billing_statements LIKE 'due_at'");
+        if ($chkDueAt && $chkDueAt->num_rows > 0) {
+            $insertStmt = $this->conn->prepare("
+                INSERT INTO billing_statements 
+                (statement_code, user_id, agreement_id, cycle_start, cycle_end, total_amount, paid_amount, due_date, due_at, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, 0.00, ?, ?, ?, ?)
+            ");
+            $insertStmt->bind_param("siissdssss", $code, $userId, $agreementId, $cycleStart, $cycleEnd, $totalDeferred, $dueDate, $dueAt, $initStatus, $notes);
+        } else {
+            $insertStmt = $this->conn->prepare("
+                INSERT INTO billing_statements 
+                (statement_code, user_id, agreement_id, cycle_start, cycle_end, total_amount, paid_amount, due_date, status, notes)
+                VALUES (?, ?, ?, ?, ?, ?, 0.00, ?, ?, ?)
+            ");
+            $insertStmt->bind_param("siissdsss", $code, $userId, $agreementId, $cycleStart, $cycleEnd, $totalDeferred, $dueDate, $initStatus, $notes);
+        }
+
         if (!$insertStmt->execute()) {
             return null;
         }
 
-        $statementId = $this->conn->insert_id;
+        $statementId = (int)$this->conn->insert_id;
 
-        // Attach orders to statement
         $orderIds = array_column($orders, 'id');
         $inClause = implode(',', array_map('intval', $orderIds));
         $this->conn->query("UPDATE orders SET statement_id = $statementId WHERE id IN ($inClause)");
@@ -149,7 +208,7 @@ class BillingStatementService {
     }
 
     /**
-     * Settle Statement of Account (e.g. Paid via MoMo or Bank Wire)
+     * Settle Statement of Account (Paid via MoMo, VNPAY, or Corporate Bank Wire)
      */
     public function settleStatement(int $statementId, string $paymentMethod, float $amount): bool {
         $stmt = $this->conn->prepare("SELECT * FROM billing_statements WHERE id = ?");
@@ -170,10 +229,8 @@ class BillingStatementService {
         ");
         $updateStmt->bind_param("dsssi", $newPaid, $status, $paymentMethod, $now, $statementId);
         if ($updateStmt->execute()) {
-            // Release debt on the user's credit profile
             $this->creditService->releaseDebt((int)$statement['user_id'], $amount);
 
-            // Mark attached orders as paid if fully settled
             if ($status === 'settled') {
                 $this->conn->query("UPDATE orders SET payment_status = 'paid' WHERE statement_id = $statementId");
             }

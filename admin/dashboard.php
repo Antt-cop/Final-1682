@@ -138,12 +138,12 @@ if ($chk_disp && $chk_disp->num_rows > 0) {
             <div class="d-flex align-items-center">
                 <i class="fas fa-exclamation-triangle fa-2x text-warning mr-3"></i>
                 <div>
-                    <h5 class="alert-heading font-weight-bold mb-1 text-dark">Có <?= $pending_disp_cnt ?> Phiếu Khiếu Nại / Báo Thiếu Hàng Cần Thẩm Định &amp; Giải Quyết!</h5>
-                    <p class="mb-0 text-muted small">Khách hàng đã báo cáo sự cố đợt giao và tải lên ảnh biên bản ký nhận. Quản trị viên cần xem xét phương án giao bù hoặc khấu trừ công nợ.</p>
+                    <h5 class="alert-heading font-weight-bold mb-1 text-dark"><?= $pending_disp_cnt ?> Pending Delivery Dispute Ticket(s) Require Review!</h5>
+                    <p class="mb-0 text-muted small">Buyers have submitted shortage/damage claims with delivery slip photos. Please review and approve redelivery or credit deduction.</p>
                 </div>
             </div>
             <a href="disputes.php?status=pending" class="btn btn-warning text-dark font-weight-bold shadow-sm mt-2 mt-md-0">
-                <i class="fas fa-gavel mr-1"></i> Xem &amp; Giải Quyết Ticket Ngay (<?= $pending_disp_cnt ?>)
+                <i class="fas fa-gavel mr-1"></i> Review &amp; Resolve Tickets (<?= $pending_disp_cnt ?>)
             </a>
         </div>
     </div>

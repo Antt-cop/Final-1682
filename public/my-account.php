@@ -50,10 +50,21 @@ $billingService = new BillingStatementService($conn);
 
 $creditProfile = $creditService->getCreditProfile($user_id);
 $activeAgreement = $standingService->getActiveAgreement($user_id);
+$latestAgreement = $standingService->getLatestAgreementForUser($user_id);
 $upcomingBatches = $activeAgreement ? $standingService->getUpcomingBatches((int)$activeAgreement['id'], 6) : [];
 $billingStatements = $billingService->getStatementsByUser($user_id);
 $candidateBatch = $standingService->getNextConsolidationBatch($user_id);
-$hasB2BCredit = ($creditProfile && $creditProfile['credit_limit'] > 0);
+$hasB2BCredit = ($creditProfile && ($creditProfile['credit_limit'] > 0 || $user_role === 'distributor' || $latestAgreement !== null));
+
+$catalogSkus = [];
+if ($hasB2BCredit) {
+    $skuRes = $conn->query("SELECT id, sku, name, box_unit, conversion_rate, unit_type, COALESCE(price_box, base_price) AS box_price FROM products WHERE status = 'active' AND approval_status = 'approved' ORDER BY name ASC");
+    if ($skuRes) {
+        while ($sr = $skuRes->fetch_assoc()) {
+            $catalogSkus[] = $sr;
+        }
+    }
+}
 
 // 2. Orders count
 $order_count = 0;
@@ -97,7 +108,7 @@ $flash_error = $_SESSION['flash_account_error'] ?? '';
 unset($_SESSION['flash_account_success'], $_SESSION['flash_account_error']);
 
 $page_name = 'my-account';
-$page_title = 'My Account - Freshshop';
+$page_title = 'My Account - Dong Khoi Store';
 include INCLUDES_PATH . '/header.php';
 ?>
 
@@ -318,7 +329,16 @@ include INCLUDES_PATH . '/header.php';
                             <i class="fa fa-user-circle"></i>
                         </div>
                         <div class="account-welcome-info">
-                            <h3>Welcome, <?= htmlspecialchars($user_name) ?>!</h3>
+                            <h3 class="d-flex align-items-center flex-wrap" style="gap: 10px;">
+                                <span>Welcome, <?= htmlspecialchars($user_name) ?>!</span>
+                                <?php if ($user_role === 'distributor'): ?>
+                                    <span class="badge badge-primary px-3 py-1" style="font-size: 12px; border-radius: 20px;"><i class="fas fa-truck-loading mr-1"></i> Wholesale Distributor (Full-Case B2B)</span>
+                                <?php elseif ($user_role === 'admin'): ?>
+                                    <span class="badge badge-dark px-3 py-1" style="font-size: 12px; border-radius: 20px;"><i class="fas fa-user-shield mr-1"></i> Administrator</span>
+                                <?php else: ?>
+                                    <span class="badge badge-success px-3 py-1" style="font-size: 12px; border-radius: 20px;"><i class="fas fa-shopping-basket mr-1"></i> Retail / Small Canteen Buyer</span>
+                                <?php endif; ?>
+                            </h3>
                             <p><i class="fa fa-envelope"></i> <?= htmlspecialchars($user_email) ?></p>
                             <?php if (!empty($user_phone)): ?>
                                 <p><i class="fa fa-phone"></i> <?= htmlspecialchars($user_phone) ?></p>
@@ -343,7 +363,7 @@ include INCLUDES_PATH . '/header.php';
     <!-- End Account Welcome -->
 
     <?php if ($hasB2BCredit): ?>
-    <!-- Start B2B Institutional Supply & Credit Management Card -->
+    <!-- Start Two-Way B2B Master Supply & Trade Credit Management Card -->
     <div class="container mb-4">
         <div class="card border-0 shadow-sm" style="border-radius: 16px; overflow: hidden; background: #ffffff; border: 1px solid #e2e8f0 !important;">
             <div class="card-header bg-white py-3 px-4 d-flex align-items-center justify-content-between flex-wrap" style="border-bottom: 1px solid #edf2f7;">
@@ -352,50 +372,140 @@ include INCLUDES_PATH . '/header.php';
                         <i class="fas fa-handshake"></i>
                     </div>
                     <div>
-                        <h4 class="mb-0 font-weight-bold text-dark">Institutional Supply & Trade Credit</h4>
-                        <span class="text-muted small"><?= htmlspecialchars($creditProfile['institution_name']) ?></span>
+                        <h4 class="mb-0 font-weight-bold text-dark">B2B Master Distribution Contract &amp; 30-Day Trade Credit</h4>
+                        <span class="text-muted small"><?= htmlspecialchars($creditProfile['institution_name']) ?> &bull; Fixed SOA Settlement Cutoff: <strong>18:00 on the 5th of Every Month</strong></span>
                     </div>
                 </div>
                 <div class="mt-2 mt-md-0">
-                    <span class="badge badge-success px-3 py-2" style="font-size: 12px; border-radius: 20px;">
-                        <i class="fas fa-shield-alt mr-1"></i> Active Standing Agreement
-                    </span>
+                    <?php if ($latestAgreement && $latestAgreement['status'] === 'active'): ?>
+                        <span class="badge badge-success px-3 py-2" style="font-size: 12px; border-radius: 20px;">
+                            <i class="fas fa-check-circle mr-1"></i> Digitally Signed &amp; Active
+                        </span>
+                    <?php elseif ($latestAgreement && $latestAgreement['status'] === 'pending_signature'): ?>
+                        <span class="badge badge-warning text-dark px-3 py-2 font-weight-bold" style="font-size: 12px; border-radius: 20px;">
+                            <i class="fas fa-pen-nib mr-1"></i> Offer Ready — Signature Required
+                        </span>
+                    <?php elseif ($latestAgreement && $latestAgreement['status'] === 'pending_review'): ?>
+                        <span class="badge badge-info px-3 py-2" style="font-size: 12px; border-radius: 20px;">
+                            <i class="fas fa-hourglass-half mr-1"></i> Proposal Under Admin Review
+                        </span>
+                    <?php elseif ($latestAgreement && $latestAgreement['status'] === 'paused'): ?>
+                        <span class="badge badge-secondary px-3 py-2" style="font-size: 12px; border-radius: 20px;">
+                            <i class="fas fa-pause-circle mr-1"></i> Contract Releases Paused
+                        </span>
+                    <?php else: ?>
+                        <button type="button" class="btn btn-sm btn-primary font-weight-bold px-3 py-2 shadow-sm" style="border-radius: 20px;" data-toggle="modal" data-target="#proposeContractModal">
+                            <i class="fas fa-file-signature mr-1"></i> Propose Master Supply Contract
+                        </button>
+                    <?php endif; ?>
                 </div>
             </div>
             <div class="card-body p-4">
                 <div class="row">
-                    <!-- Contract Details -->
-                    <div class="col-lg-5 mb-3 mb-lg-0 border-right">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="text-muted small font-weight-bold">CONTRACT NUMBER</span>
-                            <span class="badge badge-primary"><?= htmlspecialchars($activeAgreement['agreement_code'] ?? 'AGR-PENDING') ?></span>
-                        </div>
-                        <h5 class="font-weight-bold text-dark mb-2"><?= htmlspecialchars($activeAgreement['title'] ?? 'Standard Institutional Supply') ?></h5>
-                        <div class="small text-muted mb-2">
-                            <i class="fas fa-calendar-alt text-primary mr-1"></i> Schedule: <strong><?= ucfirst($activeAgreement['frequency'] ?? 'Weekly') ?></strong> (<?= strtoupper($activeAgreement['delivery_days'] ?? 'MON, THU') ?>)
-                            <span class="mx-2">•</span>
-                            <i class="fas fa-file-invoice text-info mr-1"></i> Billing: <strong><?= strtoupper($activeAgreement['billing_cycle'] ?? 'NET_15') ?></strong>
-                        </div>
-                        <?php if ($candidateBatch): ?>
-                        <div class="p-2 rounded bg-light border border-success mt-3 small">
-                            <i class="fas fa-clock text-success mr-1"></i> <strong>Next Scheduled Batch:</strong> #<?= htmlspecialchars($candidateBatch['batch_code']) ?> on <?= date('D, M d, Y', strtotime($candidateBatch['scheduled_date'])) ?>
-                            <div class="text-muted ml-3">Consolidation Cut-off: <?= date('M d, H:i', strtotime($candidateBatch['cut_off_time'])) ?></div>
-                        </div>
+                    <!-- Left: Two-Way Contract Lifecycle -->
+                    <div class="col-lg-6 mb-3 mb-lg-0 border-right">
+                        <?php if (!$latestAgreement || in_array($latestAgreement['status'], ['cancelled', 'rejected', 'completed'], true)): ?>
+                            <div class="p-3 rounded border bg-light">
+                                <h6 class="font-weight-bold text-dark mb-1"><i class="fas fa-file-contract text-primary mr-1"></i> No Active Standing Supply Agreement</h6>
+                                <p class="small text-muted mb-3">
+                                    Submit a Master Distribution Contract proposal to lock in fixed weekly/bi-weekly fleet deliveries (<strong>0 ₫ Free Shipping</strong>), register your recurring SKU basket for 1-click restocking, and activate your 30-day monthly SOA billing line.
+                                </p>
+                                <button type="button" class="btn btn-primary btn-sm font-weight-bold" data-toggle="modal" data-target="#proposeContractModal">
+                                    <i class="fas fa-plus-circle mr-1"></i> Request B2B Standing Contract
+                                </button>
+                            </div>
+                        <?php elseif ($latestAgreement['status'] === 'pending_signature'): ?>
+                            <div class="p-3 rounded border border-warning" style="background: #fffbeb;">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="text-dark small font-weight-bold"><i class="fas fa-bell text-warning mr-1"></i> CONTRACT OFFER ISSUED</span>
+                                    <span class="badge badge-primary">#<?= htmlspecialchars($latestAgreement['agreement_code']) ?></span>
+                                </div>
+                                <h5 class="font-weight-bold text-dark mb-1"><?= htmlspecialchars($latestAgreement['title']) ?></h5>
+                                <p class="small text-muted mb-2">
+                                    Approved Credit Line: <strong class="text-primary"><?= format_vnd($latestAgreement['approved_credit_limit'] ?? 20000000) ?></strong>
+                                    &bull; Security Deposit: <strong><?= format_vnd($latestAgreement['required_deposit'] ?? 0) ?></strong>
+                                </p>
+                                <a href="<?= BASE_URL ?>/public/contract-view.php?id=<?= (int)$latestAgreement['id'] ?>" class="btn btn-primary btn-sm font-weight-bold shadow-sm">
+                                    <i class="fas fa-signature mr-1"></i> Review &amp; Digitally Sign E-Contract
+                                </a>
+                            </div>
+                        <?php elseif ($latestAgreement['status'] === 'pending_review'): ?>
+                            <div class="p-3 rounded border bg-light">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="text-muted small font-weight-bold">PROPOSAL REFERENCE</span>
+                                    <span class="badge badge-info">#<?= htmlspecialchars($latestAgreement['agreement_code']) ?></span>
+                                </div>
+                                <h5 class="font-weight-bold text-dark mb-1"><?= htmlspecialchars($latestAgreement['title']) ?></h5>
+                                <p class="small text-muted mb-2">
+                                    Requested Schedule: <strong><?= ucfirst($latestAgreement['frequency']) ?> (<?= strtoupper($latestAgreement['delivery_days']) ?>)</strong> &bull; Under Administration credit evaluation.
+                                </p>
+                                <a href="<?= BASE_URL ?>/public/contract-view.php?id=<?= (int)$latestAgreement['id'] ?>" class="btn btn-outline-primary btn-sm font-weight-bold">
+                                    <i class="fas fa-eye mr-1"></i> Preview Submitted Proposal
+                                </a>
+                            </div>
+                        <?php else: ?>
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="text-muted small font-weight-bold">MASTER CONTRACT NO.</span>
+                                <span class="badge badge-primary">#<?= htmlspecialchars($latestAgreement['agreement_code']) ?></span>
+                            </div>
+                            <h5 class="font-weight-bold text-dark mb-2"><?= htmlspecialchars($latestAgreement['title']) ?></h5>
+                            <div class="small text-muted mb-2">
+                                <i class="fas fa-calendar-alt text-primary mr-1"></i> Cadence: <strong><?= ucfirst($latestAgreement['frequency']) ?></strong> (<?= strtoupper($latestAgreement['delivery_days']) ?>)
+                                <span class="mx-2">&bull;</span>
+                                <i class="fas fa-file-invoice text-info mr-1"></i> Billing: <strong>30-Day Monthly (Due 18:00, 5th)</strong>
+                            </div>
+                            <?php if ($candidateBatch): ?>
+                            <div class="p-2 rounded bg-light border border-success mt-2 small">
+                                <i class="fas fa-clock text-success mr-1"></i> <strong>Next Fleet Batch:</strong> #<?= htmlspecialchars($candidateBatch['batch_code']) ?> on <?= date('D, M d, Y', strtotime($candidateBatch['scheduled_date'])) ?>
+                                <div class="text-muted ml-3">Order Consolidation Cutoff: <?= date('M d, H:i', strtotime($candidateBatch['cut_off_time'])) ?> (Free Fleet Delivery)</div>
+                            </div>
+                            <?php endif; ?>
+
+                            <div class="mt-3 d-flex flex-wrap" style="gap: 8px;">
+                                <?php if (!empty($latestAgreement['decoded_template_items']) && $latestAgreement['status'] === 'active'): ?>
+                                <form action="<?= BASE_URL ?>/app/handlers/contract_actions.php" method="POST" class="d-inline">
+                                    <input type="hidden" name="action" value="load_contract_basket">
+                                    <input type="hidden" name="agreement_id" value="<?= (int)$latestAgreement['id'] ?>">
+                                    <button type="submit" class="btn btn-sm btn-success font-weight-bold shadow-sm" title="Load registered recurring SKUs directly into Wholesale Cart">
+                                        <i class="fas fa-cart-arrow-down mr-1"></i> 1-Click Contract Basket (<?= count($latestAgreement['decoded_template_items']) ?> SKUs)
+                                    </button>
+                                </form>
+                                <?php endif; ?>
+
+                                <a href="<?= BASE_URL ?>/public/contract-view.php?id=<?= (int)$latestAgreement['id'] ?>" class="btn btn-sm btn-outline-primary font-weight-bold">
+                                    <i class="fas fa-file-pdf mr-1"></i> E-Contract
+                                </a>
+
+                                <button class="btn btn-sm btn-outline-info font-weight-bold" data-toggle="modal" data-target="#batchesModal">
+                                    <i class="fas fa-truck-loading mr-1"></i> Releases (<?= count($upcomingBatches) ?>)
+                                </button>
+
+                                <button class="btn btn-sm btn-outline-dark font-weight-bold" data-toggle="modal" data-target="#statementsModal">
+                                    <i class="fas fa-file-invoice-dollar mr-1"></i> SOA (<?= count($billingStatements) ?>)
+                                </button>
+
+                                <form action="<?= BASE_URL ?>/app/handlers/contract_actions.php" method="POST" class="d-inline" onsubmit="return confirm('<?= $latestAgreement['status'] === 'active' ? 'Temporarily pause future scheduled fleet batches?' : 'Resume scheduled fleet deliveries?' ?>');">
+                                    <input type="hidden" name="action" value="toggle_pause">
+                                    <input type="hidden" name="agreement_id" value="<?= (int)$latestAgreement['id'] ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary font-weight-bold">
+                                        <i class="fas fa-<?= $latestAgreement['status'] === 'active' ? 'pause' : 'play' ?> mr-1"></i> <?= $latestAgreement['status'] === 'active' ? 'Pause' : 'Resume' ?>
+                                    </button>
+                                </form>
+                            </div>
                         <?php endif; ?>
-                        <div class="mt-3">
-                            <button class="btn btn-sm btn-outline-primary font-weight-bold mr-2" data-toggle="modal" data-target="#batchesModal">
-                                <i class="fas fa-truck-loading mr-1"></i> Delivery Releases (<?= count($upcomingBatches) ?>)
-                            </button>
-                            <button class="btn btn-sm btn-outline-dark font-weight-bold" data-toggle="modal" data-target="#statementsModal">
-                                <i class="fas fa-file-invoice-dollar mr-1"></i> Statements of Account (<?= count($billingStatements) ?>)
-                            </button>
-                        </div>
                     </div>
 
-                    <!-- Credit Gauge -->
-                    <div class="col-lg-7 pl-lg-4">
+                    <!-- Right: Credit Gauge & 5th-of-Month Cutoff -->
+                    <div class="col-lg-6 pl-lg-4">
+                        <?php if (!empty($creditProfile['has_overdue_soa'])): ?>
+                        <div class="alert alert-danger py-2 px-3 mb-3 small">
+                            <i class="fas fa-exclamation-triangle mr-1"></i> <strong>Credit Hold Active:</strong> Statement <strong>#<?= htmlspecialchars($creditProfile['overdue_statement']['statement_code'] ?? '') ?></strong> passed the <strong>18:00, 5th-of-month</strong> deadline.
+                            <a href="#statementsModal" data-toggle="modal" class="font-weight-bold text-danger ml-1"><u>Settle Now</u></a>
+                        </div>
+                        <?php endif; ?>
+
                         <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="text-muted small font-weight-bold">TRADE CREDIT LINE & EXPOSURE</span>
+                            <span class="text-muted small font-weight-bold">30-DAY TRADE CREDIT LINE &amp; EXPOSURE</span>
                             <span class="small font-weight-bold <?= $creditProfile['is_healthy'] ? 'text-success' : 'text-danger' ?>">
                                 <?= $creditProfile['utilization_percent'] ?>% Utilized
                             </span>
@@ -409,7 +519,7 @@ include INCLUDES_PATH . '/header.php';
                                 <strong class="text-dark"><?= format_vnd($creditProfile['credit_limit']) ?></strong>
                             </div>
                             <div class="col-4 border-left border-right">
-                                <small class="text-muted d-block">Current Debt</small>
+                                <small class="text-muted d-block">Unsettled Debt</small>
                                 <strong class="text-danger"><?= format_vnd($creditProfile['current_debt']) ?></strong>
                             </div>
                             <div class="col-4">
@@ -417,18 +527,27 @@ include INCLUDES_PATH . '/header.php';
                                 <strong class="text-success"><?= format_vnd($creditProfile['available_credit']) ?></strong>
                             </div>
                         </div>
-                        <div class="d-flex align-items-center justify-content-between p-2 mt-3 rounded" style="background: #f1f5f9;">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap p-2 mt-3 rounded" style="background: #f1f5f9; gap: 6px;">
                             <small class="text-muted">
-                                <i class="fas fa-shield-alt text-primary mr-1"></i> Escrow Security Collateral: <strong><?= format_vnd($creditProfile['security_deposit']) ?></strong>
+                                <i class="fas fa-shield-alt text-primary mr-1"></i> Security Deposit: <strong><?= format_vnd($creditProfile['security_deposit']) ?></strong>
                             </small>
-                            <span class="badge badge-light border text-muted">Protected Account</span>
+                            <small class="text-dark font-weight-bold">
+                                <i class="fas fa-calendar-check text-danger mr-1"></i> Next SOA Cutoff: <?= htmlspecialchars($creditProfile['next_cutoff_display']) ?>
+                            </small>
                         </div>
+                        <?php if (!$latestAgreement || !in_array($latestAgreement['status'], ['active', 'paused'], true)): ?>
+                        <div class="mt-2 text-right">
+                            <button class="btn btn-xs btn-link text-dark font-weight-bold p-0" data-toggle="modal" data-target="#statementsModal">
+                                <i class="fas fa-file-invoice-dollar mr-1"></i> View Statements of Account (<?= count($billingStatements) ?>)
+                            </button>
+                        </div>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
         </div>
     </div>
-    <!-- End B2B Institutional Supply & Credit Management Card -->
+    <!-- End Two-Way B2B Master Supply & Trade Credit Management Card -->
     <?php endif; ?>
 
     <script>
@@ -577,7 +696,7 @@ include INCLUDES_PATH . '/header.php';
                         </div>
                     </div>
 
-                    <!-- 7. Tickets & Khiếu Nại B2B -->
+                    <!-- 7. B2B Delivery Disputes & Tickets -->
                     <div class="col-lg-4 col-md-6 mb-4">
                         <div class="account-box h-100 position-relative card-tickets" style="border-top: 4px solid #f59e0b !important;">
                             <div class="service-box">
@@ -587,11 +706,11 @@ include INCLUDES_PATH . '/header.php';
                                     </span>
                                 </div>
                                 <div class="service-desc">
-                                    <h4>Khiếu Nại &amp; Tickets <?php if ($my_dispute_count > 0): ?><span class="badge-pill-soft" style="background: #fef3c7; color: #b45309;"><?= $my_dispute_count ?> phiếu</span><?php endif; ?></h4>
-                                    <p>Xem tiến độ đối soát biên bản, xử lý giao bù hoặc trừ công nợ</p>
+                                    <h4>Disputes &amp; Tickets <?php if ($my_dispute_count > 0): ?><span class="badge-pill-soft" style="background: #fef3c7; color: #b45309;"><?= $my_dispute_count ?> tickets</span><?php endif; ?></h4>
+                                    <p>Track delivery inspection claims, redelivery schedules, or credit deductions</p>
                                 </div>
                                 <div class="card-footer-cta">
-                                    <span class="cta-link text-warning font-weight-bold">Quản Lý Ticket <i class="fa fa-arrow-right ml-1"></i></span>
+                                    <span class="cta-link text-warning font-weight-bold">Manage Tickets <i class="fa fa-arrow-right ml-1"></i></span>
                                 </div>
                             </div>
                             <a href="<?= BASE_URL ?>/public/messages.php?tab=tickets" class="stretched-link" aria-label="Tickets"></a>
@@ -699,6 +818,121 @@ include INCLUDES_PATH . '/header.php';
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- Modal: Propose B2B Master Supply Contract (User 1) -->
+    <?php if ($hasB2BCredit): ?>
+    <div class="modal fade" id="proposeContractModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+            <div class="modal-content" style="border-radius: 12px; border: none; box-shadow: 0 15px 35px rgba(0,0,0,0.25);">
+                <div class="modal-header" style="background: linear-gradient(135deg, #0b74e5 0%, #1e3a8a 100%); color: #fff; border-radius: 12px 12px 0 0; padding: 18px 24px;">
+                    <h5 class="modal-title font-weight-bold text-white mb-0">
+                        <i class="fas fa-file-signature mr-2 text-warning"></i> Propose B2B Standing Supply Contract
+                    </h5>
+                    <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
+                </div>
+                <form action="<?= BASE_URL ?>/app/handlers/contract_actions.php" method="POST">
+                    <input type="hidden" name="action" value="propose_contract">
+                    <div class="modal-body p-4">
+                        <div class="alert alert-info py-2 px-3 small mb-3">
+                            <i class="fas fa-calendar-check mr-1"></i> <strong>Standardized Credit Policy:</strong> All B2B contracts operate on a <strong>Fixed 30-Day Monthly Billing Cycle</strong>. Monthly Statements of Account (SOA) must be settled by <strong>18:00 on the 5th of every month</strong>.
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col-md-7">
+                                <label class="font-weight-bold small">Contract Title <span class="text-danger">*</span></label>
+                                <input type="text" name="title" class="form-control" value="Wholesale Beverage &amp; Pantry Standing Supply" required>
+                            </div>
+                            <div class="form-group col-md-5">
+                                <label class="font-weight-bold small">Contract Term Duration</label>
+                                <select name="duration_months" class="form-control">
+                                    <option value="3">3 Months</option>
+                                    <option value="6" selected>6 Months (Recommended)</option>
+                                    <option value="12">12 Months (Annual Partner)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col-md-4">
+                                <label class="font-weight-bold small">Delivery Frequency</label>
+                                <select name="frequency" class="form-control">
+                                    <option value="weekly">Weekly</option>
+                                    <option value="biweekly">Bi-weekly (Every 2 Weeks)</option>
+                                    <option value="monthly">Monthly</option>
+                                </select>
+                            </div>
+                            <div class="form-group col-md-4">
+                                <label class="font-weight-bold small">Est. Monthly Purchase (VND)</label>
+                                <input type="number" step="1000000" min="5000000" name="recurring_budget" class="form-control" value="30000000" required>
+                            </div>
+                            <div class="form-group col-md-4">
+                                <label class="font-weight-bold small text-primary">Requested Credit Line (VND)</label>
+                                <input type="number" step="1000000" min="20000000" name="desired_credit_limit" class="form-control" value="30000000" required>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="font-weight-bold small d-block">Preferred Fixed Fleet Delivery Days <span class="text-danger">*</span></label>
+                            <?php foreach (['mon' => 'Monday', 'tue' => 'Tuesday', 'wed' => 'Wednesday', 'thu' => 'Thursday', 'fri' => 'Friday', 'sat' => 'Saturday'] as $dk => $dl): ?>
+                            <div class="custom-control custom-checkbox custom-control-inline">
+                                <input type="checkbox" class="custom-control-input" id="prop_day_<?= $dk ?>" name="delivery_days_arr[]" value="<?= $dk ?>" <?= in_array($dk, ['mon', 'thu']) ? 'checked' : '' ?>>
+                                <label class="custom-control-label small" for="prop_day_<?= $dk ?>"><?= $dl ?></label>
+                            </div>
+                            <?php endforeach; ?>
+                        </div>
+
+                        <!-- Optional Standing SKU Basket -->
+                        <div class="p-3 rounded bg-light border mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <label class="font-weight-bold small text-dark mb-0"><i class="fas fa-boxes text-primary mr-1"></i> Standing Recurring SKU Basket (Optional — Enables 1-Click Reorder)</label>
+                                <button type="button" class="btn btn-xs btn-outline-primary font-weight-bold" onclick="addContractSkuRow()">+ Add SKU Line</button>
+                            </div>
+                            <div id="contract-sku-rows">
+                                <div class="form-row mb-2 sku-template-row">
+                                    <div class="col-8">
+                                        <select name="sku_pid[]" class="form-control form-control-sm">
+                                            <option value="0">-- Select Wholesale Product (Optional) --</option>
+                                            <?php foreach ($catalogSkus as $cs): ?>
+                                                <option value="<?= (int)$cs['id'] ?>"><?= htmlspecialchars($cs['name']) ?> (<?= htmlspecialchars($cs['box_unit'] ?: 'Box') ?> — <?= format_vnd($cs['box_price']) ?>)</option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-4">
+                                        <input type="number" name="sku_qty[]" class="form-control form-control-sm" min="5" value="10" placeholder="Cases (Min 5)">
+                                    </div>
+                                </div>
+                            </div>
+                            <small class="text-muted">Minimum 5 full cases (Box/Sack) per SKU. Volume discounts (5%–20%) apply automatically.</small>
+                        </div>
+
+                        <div class="form-group mb-0">
+                            <label class="font-weight-bold small">Warehouse Unloading / Cold-Chain Instructions</label>
+                            <textarea name="notes" class="form-control" rows="2" placeholder="e.g. Unloading gate B, Forklift available 07:00 - 11:30..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer bg-light" style="border-radius: 0 0 12px 12px; padding: 14px 24px;">
+                        <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm font-weight-bold px-3"><i class="fas fa-paper-plane mr-1"></i> Submit Contract Proposal</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <script>
+    function addContractSkuRow() {
+        var container = document.getElementById('contract-sku-rows');
+        if (!container) return;
+        var rows = container.querySelectorAll('.sku-template-row');
+        if (rows.length >= 8) return;
+        var clone = rows[0].cloneNode(true);
+        clone.querySelector('select').selectedIndex = 0;
+        clone.querySelector('input').value = 10;
+        container.appendChild(clone);
+    }
+    </script>
+    <?php endif; ?>
+
     <!-- Modal: Delivery Releases Schedule -->
     <div class="modal fade" id="batchesModal" tabindex="-1" role="dialog" aria-labelledby="batchesModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
@@ -784,50 +1018,57 @@ include INCLUDES_PATH . '/header.php';
                 </div>
                 <div class="modal-body p-4">
                     <p class="text-muted small mb-3">
-                        <i class="fas fa-info-circle text-primary mr-1"></i> All regular scheduled releases and urgent ad-hoc restock orders are reconciled into periodic Statements of Account. Pay your entire cycle balance in a single transaction to restore your trade credit limit.
+                        <i class="fas fa-info-circle text-primary mr-1"></i> All deferred wholesale releases within each 30-day calendar month cycle are consolidated into your monthly Statement of Account. Full settlement is strictly due by <strong>18:00 on the 5th of the following month</strong>.
                     </p>
                     <div class="table-responsive">
                         <table class="table table-hover table-bordered align-middle">
                             <thead class="thead-light small text-uppercase font-weight-bold">
                                 <tr>
                                     <th>Statement Code</th>
-                                    <th>Billing Cycle</th>
-                                    <th>Total Due</th>
-                                    <th>Due Date</th>
+                                    <th>30-Day Cycle</th>
+                                    <th>Balance Due</th>
+                                    <th>Settlement Cutoff (5th 18:00)</th>
                                     <th>Status</th>
                                     <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (!empty($billingStatements)): ?>
-                                    <?php foreach ($billingStatements as $stmt): ?>
+                                    <?php foreach ($billingStatements as $stmt): 
+                                        $unpaidAmt = max(0, (float)$stmt['total_amount'] - (float)$stmt['paid_amount']);
+                                        $cutoffStr = !empty($stmt['cutoff_datetime']) ? $stmt['cutoff_datetime'] : ($stmt['due_date'] . ' 18:00:00');
+                                    ?>
                                     <tr>
                                         <td class="font-weight-bold text-dark"><?= htmlspecialchars($stmt['statement_code']) ?></td>
                                         <td class="small">
-                                            <?= date('M d', strtotime($stmt['cycle_start'])) ?> - <?= date('M d, Y', strtotime($stmt['cycle_end'])) ?>
+                                            <?= date('M d', strtotime($stmt['cycle_start'])) ?> &ndash; <?= date('M d, Y', strtotime($stmt['cycle_end'])) ?>
                                         </td>
-                                        <td class="font-weight-bold text-danger"><?= format_vnd($stmt['total_amount']) ?></td>
+                                        <td class="font-weight-bold text-danger"><?= format_vnd($unpaidAmt > 0 ? $unpaidAmt : $stmt['total_amount']) ?></td>
                                         <td>
-                                            <span class="small font-weight-bold"><?= date('M d, Y', strtotime($stmt['due_date'])) ?></span>
+                                            <span class="small font-weight-bold <?= $stmt['status'] === 'overdue' ? 'text-danger' : 'text-dark' ?>">
+                                                18:00 &bull; <?= date('M d, Y', strtotime($cutoffStr)) ?>
+                                            </span>
                                         </td>
                                         <td>
                                             <?php if ($stmt['status'] === 'settled'): ?>
                                                 <span class="badge badge-success"><i class="fas fa-check mr-1"></i> Settled</span>
+                                            <?php elseif ($stmt['status'] === 'overdue'): ?>
+                                                <span class="badge badge-danger"><i class="fas fa-exclamation-circle mr-1"></i> Overdue (Credit Hold)</span>
                                             <?php else: ?>
-                                                <span class="badge badge-warning text-dark"><i class="fas fa-clock mr-1"></i> Pending Payment</span>
+                                                <span class="badge badge-warning text-dark"><i class="fas fa-clock mr-1"></i> Due 5th 18:00</span>
                                             <?php endif; ?>
                                         </td>
                                         <td>
                                             <?php if ($stmt['status'] !== 'settled'): ?>
-                                                <form action="<?= BASE_URL ?>/app/handlers/settle_statement.php" method="POST" class="d-inline" onsubmit="return confirm('Settle this Statement of Account via MoMo Sandbox?');">
+                                                <form action="<?= BASE_URL ?>/app/handlers/settle_statement.php" method="POST" class="d-inline" onsubmit="return confirm('Settle Statement <?= htmlspecialchars($stmt['statement_code']) ?> via MoMo B2B Sandbox and restore your credit line?');">
                                                     <input type="hidden" name="statement_id" value="<?= $stmt['id'] ?>">
                                                     <input type="hidden" name="payment_method" value="momo">
                                                     <button type="submit" class="btn btn-sm btn-primary py-1 px-2 font-weight-bold" style="background:#a50064; border-color:#a50064;">
-                                                        <i class="fas fa-bolt mr-1"></i> Settle MoMo
+                                                        <i class="fas fa-bolt mr-1"></i> Pay MoMo
                                                     </button>
                                                 </form>
                                             <?php else: ?>
-                                                <span class="text-success small font-weight-bold"><i class="fas fa-check-circle"></i> Paid</span>
+                                                <span class="text-success small font-weight-bold"><i class="fas fa-check-circle"></i> Reconciled</span>
                                             <?php endif; ?>
                                         </td>
                                     </tr>

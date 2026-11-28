@@ -42,7 +42,7 @@ if ($cancel_reason === 'other' && $cancel_note === '') {
 
 // ── Fetch order (ownership check) ─────────────────────────────────
 $stmt = $conn->prepare(
-    "SELECT id, status, payment_status, tracking_code, user_id
+    "SELECT id, status, payment_status, payment_mode, total_amount, deposit_amount, statement_id, tracking_code, user_id
        FROM orders WHERE id = ? AND user_id = ? LIMIT 1"
 );
 $stmt->bind_param("ii", $order_id, $user_id);
@@ -164,6 +164,21 @@ try {
     while ($item = $items_res->fetch_assoc()) {
         $restore_units = intval($item['quantity']) * max(1, intval($item['unit_ratio'] ?? 1));
         $conn->query("UPDATE products SET stock_quantity = stock_quantity + $restore_units WHERE id = {$item['product_id']}");
+    }
+
+    // Release B2B Trade Credit debt if order had deferred unsettled debt
+    if (($order['payment_status'] ?? '') === 'unpaid') {
+        $debt_to_release = 0.0;
+        if (($order['payment_mode'] ?? '') === 'deferred_to_cycle') {
+            $debt_to_release = (float)$order['total_amount'];
+        } elseif (($order['payment_mode'] ?? '') === 'partial_deposit' && $order['status'] !== 'pending') {
+            $debt_to_release = max(0.0, (float)$order['total_amount'] - (float)$order['deposit_amount']);
+        }
+        if ($debt_to_release > 0) {
+            require_once ROOT_PATH . '/app/services/CreditManagementService.php';
+            $creditSvc = new CreditManagementService($conn);
+            $creditSvc->releaseDebt((int)$order['user_id'], $debt_to_release);
+        }
     }
 
 

@@ -22,8 +22,8 @@ $resolved_cart = resolve_cart_items($_SESSION['cart'] ?? [], $conn);
 if (!empty($resolved_cart['has_stock_error'])) {
     $err_str = !empty($resolved_cart['stock_error_messages']) 
         ? implode(' ', $resolved_cart['stock_error_messages']) 
-        : 'Có sản phẩm trong giỏ hàng vượt quá số lượng tồn kho khả dụng.';
-    $_SESSION['error'] = 'Không thể tiến hành thanh toán: ' . $err_str . ' Vui lòng điều chỉnh lại giỏ hàng.';
+        : 'One or more items in your cart exceed available warehouse stock.';
+    $_SESSION['error'] = 'Cannot proceed to checkout: ' . $err_str . ' Please adjust your cart quantities.';
     header("Location: " . BASE_URL . "/public/cart.php");
     exit;
 }
@@ -42,7 +42,7 @@ $userId = (int)$_SESSION['user_id'];
 $creditProfile = $creditService->getCreditProfile($userId);
 $candidateBatch = $standingService->getNextConsolidationBatch($userId);
 $creditEval = $creditService->evaluateOrderCredit($userId, $grand_total);
-$hasB2BCredit = ($creditProfile && $creditProfile['credit_limit'] > 0);
+$hasB2BCredit = ($creditProfile && ($creditProfile['credit_limit'] > 0 || $candidateBatch !== null));
 
 $page_name = 'checkout';
 $page_title = 'Checkout - Dong Khoi Store';
@@ -169,14 +169,16 @@ include INCLUDES_PATH . '/header.php';
                                                 <span class="badge badge-warning text-dark ml-2">Deferred Payment</span>
                                             </label>
                                             <small class="text-muted d-block ml-4 mt-1">
-                                                Immediate priority warehouse picking and dispatch. Charge unsettled balance directly to your next <strong>Statement of Account (SOA)</strong>.
+                                                Immediate priority warehouse picking and dispatch. Charge unsettled balance to your monthly <strong>Statement of Account (Due 18:00 on the 5th of every month)</strong>.
                                             </small>
                                             <div class="alert alert-info py-2 px-3 mt-2 mb-0 small ml-4">
                                                 <i class="fas fa-info-circle mr-1"></i> Available Credit: <strong><?= format_vnd($creditProfile['available_credit']) ?></strong> / Credit Line: <?= format_vnd($creditProfile['credit_limit']) ?>
-                                                <?php if ($creditEval['status'] === 'APPROVED_ON_CREDIT'): ?>
-                                                    <div class="text-success mt-1"><i class="fas fa-check-circle mr-1"></i> <strong>100% Approved on Credit:</strong> No payment required today.</div>
+                                                <?php if ($creditEval['status'] === 'CREDIT_HOLD_OVERDUE'): ?>
+                                                    <div class="text-danger mt-1"><i class="fas fa-ban mr-1"></i> <strong>Credit Hold:</strong> Overdue monthly SOA (past 18:00 on the 5th). Settle in My Account to unlock deferred credit.</div>
+                                                <?php elseif ($creditEval['status'] === 'APPROVED_ON_CREDIT'): ?>
+                                                    <div class="text-success mt-1"><i class="fas fa-check-circle mr-1"></i> <strong>100% Approved on 30-Day Credit:</strong> Payable by 18:00 on the 5th of next month.</div>
                                                 <?php else: ?>
-                                                    <div class="text-warning mt-1"><i class="fas fa-exclamation-circle mr-1"></i> <strong>Over-limit Notice:</strong> A 30% security deposit (<?= format_vnd($creditEval['required_deposit']) ?>) is required upfront.</div>
+                                                    <div class="text-warning mt-1"><i class="fas fa-exclamation-circle mr-1"></i> <strong>Over-limit Notice:</strong> Security down-payment (<?= format_vnd($creditEval['required_deposit']) ?>) required upfront; remainder billed on the 5th at 18:00.</div>
                                                 <?php endif; ?>
                                             </div>
                                         </div>
@@ -187,18 +189,48 @@ include INCLUDES_PATH . '/header.php';
                                 <hr class="mb-4">
                                 <div class="title"> <span>Payment Method</span> </div>
                                 <div class="d-block my-3">
-                                    <?php if ($hasB2BCredit): ?>
+                                    <?php if ($hasB2BCredit && $creditProfile['credit_limit'] > 0): ?>
+                                    <?php if ($creditEval['status'] === 'CREDIT_HOLD_OVERDUE'): ?>
+                                    <div class="alert alert-danger mb-3 p-3 rounded border-danger">
+                                        <h6 class="font-weight-bold mb-1"><i class="fas fa-lock mr-1"></i> B2B Trade Credit Temporarily on Hold</h6>
+                                        <small class="d-block"><?= htmlspecialchars($creditEval['message']) ?> <a href="<?= BASE_URL ?>/public/my-account.php" class="font-weight-bold text-danger"><u>Go to My Account SOA</u></a></small>
+                                    </div>
+                                    <?php elseif ($creditEval['status'] === 'APPROVED_ON_CREDIT'): ?>
                                     <div id="b2b-credit-option" class="custom-control custom-radio mb-3 p-3 rounded border" style="background: #eff6ff; border-color: #93c5fd !important;">
                                         <input id="b2b_credit" name="paymentMethod" value="b2b_credit" type="radio" class="custom-control-input">
                                         <label class="custom-control-label font-weight-bold d-flex align-items-center" for="b2b_credit">
                                             <i class="fas fa-file-invoice-dollar text-primary mr-2 fa-lg"></i>
-                                            <span style="color: #1d4ed8;">Institutional Trade Credit (Deferred Settlement)</span>
-                                            <span class="badge badge-primary ml-2" style="font-size: 10px;">B2B Net Terms</span>
+                                            <span style="color: #1d4ed8;">Institutional Trade Credit (30-Day Cycle &bull; Due 18:00 on the 5th)</span>
+                                            <span class="badge badge-primary ml-2" style="font-size: 10px;">Net-30 Fixed</span>
                                         </label>
                                         <small class="text-muted d-block ml-4 mt-1">
-                                            Zero upfront payment today. The total will be billed on your periodic Statement of Account (SOA).
+                                            Zero upfront payment today. Consolidated into your monthly Statement of Account, payable by <strong>18:00 on the 5th of next month</strong> (Available: <strong><?= format_vnd($creditProfile['available_credit']) ?></strong>).
                                         </small>
                                     </div>
+                                    <?php else: ?>
+                                    <div id="b2b-deposit-momo-option" class="custom-control custom-radio mb-3 p-3 rounded border" style="background: #fffbeb; border-color: #fcd34d !important;">
+                                        <input id="b2b_deposit_momo" name="paymentMethod" value="b2b_deposit_momo" type="radio" class="custom-control-input">
+                                        <label class="custom-control-label font-weight-bold d-flex align-items-center" for="b2b_deposit_momo">
+                                            <i class="fas fa-shield-alt text-warning mr-2 fa-lg"></i>
+                                            <span style="color: #92400e;">B2B Credit + Security Deposit via MoMo (Pay <?= format_vnd($creditEval['required_deposit']) ?> now)</span>
+                                            <span class="badge badge-warning text-dark ml-2" style="font-size: 10px;">Split Credit</span>
+                                        </label>
+                                        <small class="text-muted d-block ml-4 mt-1">
+                                            Order exceeds available credit (<?= format_vnd($creditProfile['available_credit']) ?>). Pay <strong><?= format_vnd($creditEval['required_deposit']) ?></strong> upfront via MoMo and defer the remaining <strong><?= format_vnd($creditEval['deferred_amount']) ?></strong> to your next SOA.
+                                        </small>
+                                    </div>
+                                    <div id="b2b-deposit-vnpay-option" class="custom-control custom-radio mb-3 p-3 rounded border" style="background: #fffbeb; border-color: #fcd34d !important;">
+                                        <input id="b2b_deposit_vnpay" name="paymentMethod" value="b2b_deposit_vnpay" type="radio" class="custom-control-input">
+                                        <label class="custom-control-label font-weight-bold d-flex align-items-center" for="b2b_deposit_vnpay">
+                                            <i class="fas fa-university text-primary mr-2 fa-lg"></i>
+                                            <span style="color: #1e40af;">B2B Credit + Security Deposit via VNPAY (Pay <?= format_vnd($creditEval['required_deposit']) ?> now)</span>
+                                            <span class="badge badge-primary ml-2" style="font-size: 10px;">Split Credit</span>
+                                        </label>
+                                        <small class="text-muted d-block ml-4 mt-1">
+                                            Pay <strong><?= format_vnd($creditEval['required_deposit']) ?></strong> security down-payment via VNPAY and defer <strong><?= format_vnd($creditEval['deferred_amount']) ?></strong> to your next SOA.
+                                        </small>
+                                    </div>
+                                    <?php endif; ?>
                                     <?php endif; ?>
                                     <div class="custom-control custom-radio mb-3 p-3 rounded border" style="background: <?= $is_cod_allowed ? '#fafbfc' : '#f8f9fa' ?>; border-color: #e2e8f0 !important;">
                                         <input id="cod" name="paymentMethod" value="cod" type="radio" class="custom-control-input" <?= $is_cod_allowed ? 'checked' : 'disabled' ?> required>
@@ -308,18 +340,31 @@ $(document).ready(function() {
         return amount.toLocaleString('vi-VN', {style : 'currency', currency : 'VND'});
     };
 
-    // Load Provinces
+    // Scope locked to Can Tho City (Single Central Warehouse — GHN ProvinceID 220)
+    const CAN_THO_PROVINCE_ID = 220;
     $.get('<?= BASE_URL ?>/app/ajax/get_ghn_address.php?action=province', function(response) {
         let select = $('#province');
         select.empty();
-        select.append('<option value="" data-display="Select">Select Province/City...</option>');
+        let canThoItem = null;
         if (response.code === 200 && response.data) {
-            response.data.forEach(function(item) {
-                select.append('<option value="'+item.ProvinceID+'">'+item.ProvinceName+'</option>');
+            canThoItem = response.data.find(function(item) {
+                return parseInt(item.ProvinceID, 10) === CAN_THO_PROVINCE_ID || /cần thơ|can tho/i.test(item.ProvinceName || '');
             });
         }
+        let pid = canThoItem ? canThoItem.ProvinceID : CAN_THO_PROVINCE_ID;
+        let pname = canThoItem ? canThoItem.ProvinceName : 'Cần Thơ';
+        select.append('<option value="' + pid + '" selected>' + pname + ' (Service Area)</option>');
+        $('#province_name').val(pname);
         if ($.fn.niceSelect) select.niceSelect('update');
-    }, 'json');
+        // Auto-load Can Tho districts immediately
+        select.trigger('change');
+    }, 'json').fail(function() {
+        let select = $('#province');
+        select.empty().append('<option value="' + CAN_THO_PROVINCE_ID + '" selected>Cần Thơ (Service Area)</option>');
+        $('#province_name').val('Cần Thơ');
+        if ($.fn.niceSelect) select.niceSelect('update');
+        select.trigger('change');
+    });
 
     // On Province Change
     $('#province').on('change', function() {
@@ -394,6 +439,8 @@ $(document).ready(function() {
         } else if (mode === 'urgent_ad_hoc') {
             if ($('#b2b_credit').length) {
                 $('#b2b_credit').prop('checked', true);
+            } else if ($('#b2b_deposit_momo').length) {
+                $('#b2b_deposit_momo').prop('checked', true);
             }
             if (lastCalculatedFee > 0) {
                 $('#shipping-fee').text(formatCurrency(lastCalculatedFee));
@@ -435,11 +482,31 @@ $(document).ready(function() {
                         updateTotal(fee);
                     }
                 } else {
-                    $('#shipping-fee').text('Fee calculation error');
-                    alert(response.message || 'GHN shipping fee calculation error');
+                    // Graceful flat local Can Tho rate fallback if GHN sandbox is unavailable
+                    let fallbackFee = 25000;
+                    lastCalculatedFee = fallbackFee;
+                    if ($('#fulfillment_batch').is(':checked')) {
+                        $('#shipping-fee').html('<span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> FREE (Batch Delivery)</span>');
+                        $('#shipping_fee_input').val(0);
+                        updateTotal(0);
+                    } else {
+                        $('#shipping-fee').text(formatCurrency(fallbackFee));
+                        $('#shipping_fee_input').val(fallbackFee);
+                        updateTotal(fallbackFee);
+                    }
                 }
             }, 'json').fail(function() {
-                $('#shipping-fee').text('Connection error');
+                let fallbackFee = 25000;
+                lastCalculatedFee = fallbackFee;
+                if ($('#fulfillment_batch').is(':checked')) {
+                    $('#shipping-fee').html('<span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> FREE (Batch Delivery)</span>');
+                    $('#shipping_fee_input').val(0);
+                    updateTotal(0);
+                } else {
+                    $('#shipping-fee').text(formatCurrency(fallbackFee));
+                    $('#shipping_fee_input').val(fallbackFee);
+                    updateTotal(fallbackFee);
+                }
             });
         }
     });

@@ -201,10 +201,10 @@ $grand_total  = floatval($order['total_amount']);
                 <div class="info-card">
                     <h6><i class="fas fa-warehouse text-primary mr-1"></i> Supplier / Distributor (Seller):</h6>
                     <div class="font-weight-bold text-dark">DONG KHOI WHOLESALE FMCG HUB (DONG KHOI STORE)</div>
-                    <div class="small text-muted"><i class="fas fa-map-marker-alt mr-1"></i> 123 Dong Khoi Street, Ben Nghe Ward, District 1, HCMC</div>
-                    <div class="small text-muted"><i class="fas fa-phone mr-1"></i> B2B Hotline: <strong>1900 6828</strong> - 028 3822 5588</div>
-                    <div class="small text-muted"><i class="fas fa-id-card mr-1"></i> Tax ID (MST): <strong>0316821682</strong></div>
-                    <div class="small text-muted"><i class="fas fa-shield-alt text-success mr-1"></i> Food Safety Cert (ATTP): <strong>456/2026/ATTP-HCM</strong></div>
+                    <div class="small text-muted"><i class="fas fa-map-marker-alt mr-1"></i> Dong Khoi Central Warehouse, Ninh Kieu District, Can Tho City</div>
+                    <div class="small text-muted"><i class="fas fa-phone mr-1"></i> B2B Hotline: <strong>09 730 25 730</strong></div>
+                    <div class="small text-muted"><i class="fas fa-id-card mr-1"></i> Tax ID (MST): <strong>1801682168</strong></div>
+                    <div class="small text-muted"><i class="fas fa-shield-alt text-success mr-1"></i> Food Safety Cert (ATTP): <strong>456/2026/ATTP-CT</strong></div>
                 </div>
             </div>
             <div class="col-sm-6">

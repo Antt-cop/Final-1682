@@ -1,26 +1,24 @@
 <?php
 if (!defined('ROOT_PATH')) { require_once __DIR__ . '/../bootstrap.php'; }
-session_start();
-// Mock user session if not set, for demonstration purposes
+if (session_status() === PHP_SESSION_NONE) { session_start(); }
+
+// Strict authentication: never mock sessions or leak other users' orders
 if (!isset($_SESSION['user_id'])) {
-    // Ideally redirect to login, but we'll mock an institutional buyer
-    $_SESSION['user_id'] = 1; 
-    $_SESSION['role'] = 'buyer_canteen';
+    header('Location: ' . BASE_URL . '/public/login.php?redirect=' . urlencode(BASE_URL . '/public/tracking.php'));
+    exit;
 }
 
 require_once ROOT_PATH . '/app/config/db_connect.php';
 $conn = getDbConnection();
 
-// Fetch orders for this user
 $orders = [];
-$current_uid = intval($_SESSION['user_id'] ?? 5);
-
-// If current session user has orders, show them; otherwise show all active orders so admin/testing can preview tracking
-$has_orders_check = (int)$conn->query("SELECT COUNT(*) as c FROM orders WHERE user_id = $current_uid")->fetch_assoc()['c'];
-$filter_sql = ($has_orders_check > 0) ? "WHERE o.user_id = ?" : "WHERE 1=1";
+$current_uid = intval($_SESSION['user_id']);
+$is_admin_viewer = (($_SESSION['role'] ?? '') === 'admin');
+$filter_sql = $is_admin_viewer ? "WHERE 1=1" : "WHERE o.user_id = ?";
 
 $stmt = $conn->prepare("
-    SELECT o.id, o.status, o.total_amount, o.payment_status, o.payment_method, o.tracking_code, o.created_at,
+    SELECT o.id, o.user_id, o.status, o.total_amount, o.payment_status, o.payment_method, o.payment_mode,
+           o.deposit_amount, o.shipping_address, o.tracking_code, o.created_at,
            o.ghn_fee, o.ghn_warehouse, o.ghn_reason, o.ghn_cod_amount, o.ghn_is_partial_return,
            o.order_type, o.batch_id,
            b.batch_code, b.scheduled_date, b.status AS batch_status, b.tracking_ref AS batch_truck_ref,
@@ -36,17 +34,37 @@ $stmt = $conn->prepare("
     ) d ON d.order_id = o.id
     $filter_sql
     ORDER BY o.created_at DESC
+    LIMIT 50
 ");
 if ($stmt) {
-    if ($has_orders_check > 0) {
+    if (!$is_admin_viewer) {
         $stmt->bind_param("i", $current_uid);
     }
     $stmt->execute();
     $result = $stmt->get_result();
-    while($row = $result->fetch_assoc()) {
+    while ($row = $result->fetch_assoc()) {
         $orders[] = $row;
     }
     $stmt->close();
+}
+
+// Pre-fetch all order items for these orders in 1 query (so buyers can inspect items right on Tracking)
+$order_items_map = [];
+if (!empty($orders)) {
+    $oid_list = implode(',', array_map(fn($o) => intval($o['id']), $orders));
+    $it_res = $conn->query("
+        SELECT oi.order_id, oi.quantity, oi.price_per_unit, oi.total_price, oi.unit_name, oi.unit_ratio,
+               p.name AS product_name
+        FROM order_items oi
+        LEFT JOIN products p ON p.id = oi.product_id
+        WHERE oi.order_id IN ($oid_list)
+        ORDER BY oi.id ASC
+    ");
+    if ($it_res) {
+        while ($it = $it_res->fetch_assoc()) {
+            $order_items_map[(int)$it['order_id']][] = $it;
+        }
+    }
 }
 
 // ── Helper: resolve GHN token from ghn_shops ──────────────────────────────
@@ -125,13 +143,34 @@ function ghn_badge_class($status) {
     return $map[strtolower($status)] ?? 'secondary';
 }
 
-// Pre-fetch GHN details for all orders that have a tracking code
+// Pre-fetch GHN details ONLY for genuine GHN tracking codes (skip internal FLEET-/TRUCK- codes)
+// and auto-sync GHN live delivery status back into orders.status
 $ghn_details = [];
-foreach ($orders as $order) {
-    if (!empty($order['tracking_code'])) {
-        $ghn_details[$order['id']] = fetch_ghn_detail($order['tracking_code'], $conn);
+foreach ($orders as &$orderRef) {
+    $tc = trim($orderRef['tracking_code'] ?? '');
+    $is_internal_truck = ($tc !== '' && preg_match('/^(TRUCK|FLEET|DKF)-/i', $tc));
+    if ($tc !== '' && !$is_internal_truck && empty($orderRef['batch_id'])) {
+        $gdLive = fetch_ghn_detail($tc, $conn);
+        $ghn_details[$orderRef['id']] = $gdLive;
+
+        if ($gdLive && !empty($gdLive['status'])) {
+            $ghnSt = strtolower($gdLive['status']);
+            $oid = (int)$orderRef['id'];
+            if (in_array($ghnSt, ['picked', 'storing', 'transporting', 'sorting', 'delivering', 'money_collect_delivering'], true) && $orderRef['status'] === 'processing') {
+                $conn->query("UPDATE orders SET status = 'shipped' WHERE id = $oid");
+                $orderRef['status'] = 'shipped';
+            } elseif ($ghnSt === 'delivered' && !in_array($orderRef['status'], ['delivered', 'cancelled'], true)) {
+                $payUpdate = ($orderRef['payment_method'] === 'cod') ? ", payment_status = 'paid'" : "";
+                $conn->query("UPDATE orders SET status = 'delivered' $payUpdate WHERE id = $oid");
+                $orderRef['status'] = 'delivered';
+                if ($orderRef['payment_method'] === 'cod') {
+                    $orderRef['payment_status'] = 'paid';
+                }
+            }
+        }
     }
 }
+unset($orderRef);
 
 $page_name = 'tracking';
 $page_title = 'Delivery Tracking - CanteenB2B';
@@ -160,9 +199,9 @@ include INCLUDES_PATH . '/header.php';
             <div class="row">
                 <div class="col-lg-12">
                     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap" style="gap: 10px;">
-                        <h3 class="m-0 font-weight-bold">Theo Dõi Đơn Hàng &amp; Đợt Giao Wholesale</h3>
+                        <h3 class="m-0 font-weight-bold">Wholesale Orders &amp; Delivery Releases</h3>
                         <a href="messages.php?tab=tickets" class="btn btn-sm btn-outline-warning text-dark font-weight-bold shadow-sm">
-                            <i class="fas fa-ticket-alt mr-1 text-warning"></i> Phiếu Khiếu Nại &amp; Báo Thiếu Hàng (Tickets)
+                            <i class="fas fa-ticket-alt mr-1 text-warning"></i> Delivery Dispute Tickets
                         </a>
                     </div>
                     
@@ -204,20 +243,42 @@ include INCLUDES_PATH . '/header.php';
                                 </div>
                                 <div class="card-body">
                                     <div class="row mb-3">
-                                        <div class="col-md-4">
-                                            <strong>Total Amount:</strong> <?= format_vnd($order['total_amount']) ?>
+                                        <div class="col-md-3 col-6 mb-2 mb-md-0">
+                                            <small class="text-muted d-block">Total Amount</small>
+                                            <strong class="text-primary"><?= format_vnd($order['total_amount']) ?></strong>
                                         </div>
-                                        <div class="col-md-4">
-                                            <strong>Payment Status:</strong> <span class="badge badge-<?= $order['payment_status'] == 'paid' ? 'success' : 'warning' ?>"><?= ucfirst($order['payment_status']) ?></span>
+                                        <div class="col-md-3 col-6 mb-2 mb-md-0">
+                                            <small class="text-muted d-block">Payment</small>
+                                            <span class="badge badge-<?= $order['payment_status'] == 'paid' ? 'success' : 'warning text-dark' ?>"><?= ucfirst($order['payment_status']) ?></span>
+                                            <small class="text-muted ml-1"><?= strtoupper(str_replace('_', ' ', $order['payment_method'] ?? 'cod')) ?></small>
                                         </div>
-                                        <div class="col-md-4">
-                                            <strong>Current Status:</strong> 
+                                        <div class="col-md-3 col-6">
+                                            <small class="text-muted d-block">Delivery Channel</small>
+                                            <?php
+                                                $tcVal = trim($order['tracking_code'] ?? '');
+                                                $isInternalTruck = ($tcVal !== '' && preg_match('/^(TRUCK|FLEET|DKF)-/i', $tcVal));
+                                            ?>
+                                            <?php if (!empty($order['batch_id'])): ?>
+                                                <span class="badge badge-info"><i class="fas fa-truck-loading mr-1"></i> Scheduled Fleet Batch</span>
+                                            <?php elseif ($isInternalTruck): ?>
+                                                <span class="badge badge-primary"><i class="fas fa-truck mr-1"></i> Dong Khoi Own Fleet</span>
+                                            <?php else: ?>
+                                                <span class="badge badge-secondary"><i class="fas fa-shipping-fast mr-1"></i> GHN Express</span>
+                                            <?php endif; ?>
+                                        </div>
+                                        <div class="col-md-3 col-6">
+                                            <small class="text-muted d-block">Current Status</small>
                                             <span class="badge badge-<?= $order['status'] == 'delivered' ? 'success' : ($order['status'] == 'cancelled' ? 'danger' : 'info') ?>">
                                                 <?= $status_text ?>
                                             </span>
                                         </div>
                                     </div>
-                                    
+                                    <?php if (!empty($order['shipping_address'])): ?>
+                                        <div class="small text-muted mb-3">
+                                            <i class="fas fa-map-marker-alt text-danger mr-1"></i> <strong>Delivery Address:</strong> <?= htmlspecialchars($order['shipping_address']) ?>
+                                        </div>
+                                    <?php endif; ?>
+
                                     <!-- Progress Bar -->
                                     <?php if($order['status'] != 'cancelled'): ?>
                                     <div class="progress" style="height: 25px;">
@@ -237,43 +298,82 @@ include INCLUDES_PATH . '/header.php';
                                     </div>
                                     <?php endif; ?>
 
+                                    <!-- Order Items Check Panel -->
+                                    <?php $oItems = $order_items_map[(int)$order['id']] ?? []; ?>
+                                    <?php if (!empty($oItems)): ?>
+                                        <div class="mt-3 pt-2 border-top">
+                                            <a class="small font-weight-bold text-dark d-inline-flex align-items-center" data-toggle="collapse" href="#orderItems<?= $order['id'] ?>" role="button" aria-expanded="false" style="text-decoration:none;">
+                                                <i class="fas fa-list-ul text-primary mr-1"></i> Check Order Items (<?= count($oItems) ?>) <i class="fas fa-chevron-down ml-1 small text-muted"></i>
+                                            </a>
+                                            <div class="collapse mt-2" id="orderItems<?= $order['id'] ?>">
+                                                <div class="table-responsive">
+                                                    <table class="table table-sm table-bordered mb-0 bg-white small">
+                                                        <thead class="thead-light">
+                                                            <tr>
+                                                                <th>Product</th>
+                                                                <th class="text-center">Quantity</th>
+                                                                <th class="text-right">Unit Price</th>
+                                                                <th class="text-right">Subtotal</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            <?php foreach ($oItems as $it): ?>
+                                                                <tr>
+                                                                    <td class="font-weight-bold"><?= htmlspecialchars($it['product_name'] ?: 'Product') ?></td>
+                                                                    <td class="text-center">
+                                                                        <?= (int)$it['quantity'] ?> <?= htmlspecialchars($it['unit_name'] ?: 'Unit') ?>
+                                                                        <?php if ((int)($it['unit_ratio'] ?? 1) > 1): ?>
+                                                                            <span class="text-muted">(<?= (int)$it['quantity'] * (int)$it['unit_ratio'] ?> base)</span>
+                                                                        <?php endif; ?>
+                                                                    </td>
+                                                                    <td class="text-right"><?= format_vnd($it['price_per_unit']) ?></td>
+                                                                    <td class="text-right font-weight-bold"><?= format_vnd($it['total_price']) ?></td>
+                                                                </tr>
+                                                            <?php endforeach; ?>
+                                                        </tbody>
+                                                    </table>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    <?php endif; ?>
+
                                     <?php if (!empty($order['dispute_id'])): ?>
                                         <div class="mt-3 p-3 rounded border shadow-sm" style="background: <?= $order['dispute_status'] === 'pending' ? '#fffbeb' : ($order['dispute_status'] === 'resolved_credit' ? '#f0fdf4' : ($order['dispute_status'] === 'resolved_redeliver' ? '#f0f9ff' : '#f8f9fa')) ?>;">
                                             <div class="d-flex justify-content-between align-items-center flex-wrap" style="gap: 8px;">
                                                 <div class="font-weight-bold">
                                                     <i class="fas fa-ticket-alt mr-1 text-primary"></i> 
-                                                    Phiếu khiếu nại #DISP-<?= str_pad($order['dispute_id'], 4, '0', STR_PAD_LEFT) ?>:
+                                                    Dispute Ticket #DISP-<?= str_pad($order['dispute_id'], 4, '0', STR_PAD_LEFT) ?>:
                                                     <?php if ($order['dispute_status'] === 'pending'): ?>
-                                                        <span class="badge badge-warning text-dark ml-1"><i class="fas fa-clock mr-1"></i> Đang chờ kho xử lý</span>
+                                                        <span class="badge badge-warning text-dark ml-1"><i class="fas fa-clock mr-1"></i> Under Warehouse Review</span>
                                                     <?php elseif ($order['dispute_status'] === 'resolved_redeliver'): ?>
-                                                        <span class="badge badge-info ml-1"><i class="fas fa-truck mr-1"></i> Đã duyệt giao bù</span>
+                                                        <span class="badge badge-info ml-1"><i class="fas fa-truck mr-1"></i> Redelivery Approved</span>
                                                     <?php elseif ($order['dispute_status'] === 'resolved_credit'): ?>
-                                                        <span class="badge badge-success ml-1"><i class="fas fa-check-circle mr-1"></i> Đã khấu trừ công nợ</span>
+                                                        <span class="badge badge-success ml-1"><i class="fas fa-check-circle mr-1"></i> Credit Deducted</span>
                                                     <?php elseif ($order['dispute_status'] === 'rejected'): ?>
-                                                        <span class="badge badge-secondary ml-1"><i class="fas fa-times mr-1"></i> Đã đóng / Từ chối</span>
+                                                        <span class="badge badge-secondary ml-1"><i class="fas fa-times mr-1"></i> Closed / Rejected</span>
                                                     <?php endif; ?>
                                                 </div>
                                                 <div class="d-flex align-items-center" style="gap: 8px;">
                                                     <?php if (!empty($order['dispute_evidence_image'])): ?>
                                                         <a href="<?= BASE_URL ?>/<?= htmlspecialchars($order['dispute_evidence_image']) ?>" target="_blank" class="small text-primary font-weight-bold mr-2">
-                                                            <i class="fas fa-image mr-1"></i> Xem ảnh chứng từ
+                                                            <i class="fas fa-image mr-1"></i> View Evidence
                                                         </a>
                                                     <?php endif; ?>
                                                     <a href="messages.php?tab=tickets" class="btn btn-xs btn-outline-primary font-weight-bold">
-                                                        <i class="fas fa-ticket-alt mr-1"></i> Chi Tiết Ticket
+                                                        <i class="fas fa-ticket-alt mr-1"></i> Ticket Details
                                                     </a>
                                                 </div>
                                             </div>
 
                                             <div class="small mt-2" style="color: #334155; line-height: 1.5;">
                                                 <?php if ($order['dispute_status'] === 'pending'): ?>
-                                                    <i class="fas fa-spinner fa-spin mr-1 text-warning"></i> Quản lý kho Dong Khoi Store đang tiếp nhận kiểm tra đối soát biên bản xe tải và camera xuất kho. Chúng tôi sẽ xử lý giao bù hoặc trừ công nợ trong thời gian sớm nhất.
+                                                    <i class="fas fa-spinner fa-spin mr-1 text-warning"></i> Dong Khoi Store Warehouse Operations is verifying the delivery manifest and dispatch CCTV. Redelivery or credit deduction will be processed shortly.
                                                 <?php elseif ($order['dispute_status'] === 'resolved_redeliver'): ?>
-                                                    <span class="text-info font-weight-bold"><i class="fas fa-truck mr-1"></i> Đã xếp lịch xe tải giao bù vào ngày <?= date('d/m/Y', strtotime($order['dispute_redelivery_date'])) ?>.</span> <?= htmlspecialchars($order['dispute_resolution_note']) ?>
+                                                    <span class="text-info font-weight-bold"><i class="fas fa-truck mr-1"></i> Replacement fleet delivery scheduled for <?= date('d/m/Y', strtotime($order['dispute_redelivery_date'])) ?>.</span> <?= htmlspecialchars($order['dispute_resolution_note']) ?>
                                                 <?php elseif ($order['dispute_status'] === 'resolved_credit'): ?>
-                                                    <span class="text-success font-weight-bold"><i class="fas fa-check-circle mr-1"></i> Đã giảm trừ <?= format_vnd($order['dispute_deduction_amount']) ?> trực tiếp vào Bảng kê công nợ kỳ này.</span> <?= htmlspecialchars($order['dispute_resolution_note']) ?>
+                                                    <span class="text-success font-weight-bold"><i class="fas fa-check-circle mr-1"></i> Deducted <?= format_vnd($order['dispute_deduction_amount']) ?> directly from your current Statement of Account.</span> <?= htmlspecialchars($order['dispute_resolution_note']) ?>
                                                 <?php elseif ($order['dispute_status'] === 'rejected'): ?>
-                                                    <span class="text-danger font-weight-bold"><i class="fas fa-times-circle mr-1"></i> Không được duyệt:</span> <?= htmlspecialchars($order['dispute_resolution_note'] ?: 'Hàng hóa đã bàn giao đủ theo camera kho.') ?>
+                                                    <span class="text-danger font-weight-bold"><i class="fas fa-times-circle mr-1"></i> Not Approved:</span> <?= htmlspecialchars($order['dispute_resolution_note'] ?: 'All items verified per warehouse dispatch records.') ?>
                                                 <?php endif; ?>
                                             </div>
                                         </div>
@@ -324,6 +424,14 @@ include INCLUDES_PATH . '/header.php';
                                                     </div>
                                                 </div>
                                             </div>
+                                        <?php elseif (!empty($order['tracking_code']) && preg_match('/^(TRUCK|FLEET|DKF)-/i', trim($order['tracking_code']))): ?>
+                                            <div class="p-2 px-3 rounded bg-white border border-primary d-flex align-items-center shadow-sm">
+                                                <i class="fas fa-truck text-primary mr-2"></i>
+                                                <div class="small">
+                                                    <strong class="text-dark">Dong Khoi Own Fleet:</strong>
+                                                    <span class="text-primary font-weight-bold ml-1"><?= htmlspecialchars($order['tracking_code']) ?></span>
+                                                </div>
+                                            </div>
                                         <?php elseif (!empty($order['tracking_code'])): ?>
                                             <a href="https://donhang.ghn.vn/?order_code=<?= htmlspecialchars($order['tracking_code']) ?>"
                                                target="_blank"
@@ -335,15 +443,15 @@ include INCLUDES_PATH . '/header.php';
                                             </span>
                                         <?php elseif ($order['status'] == 'shipped'): ?>
                                             <span class="badge badge-warning text-dark">
-                                                <i class="fas fa-clock mr-1"></i> Waiting for tracking code
+                                                <i class="fas fa-clock mr-1"></i> Waiting for dispatch ref
                                             </span>
                                         <?php endif; ?>
 
                                         <?php
-                                        // Show "I've Received" button when GHN is delivering OR when B2B batch/order is shipped
+                                        // Only allow Confirm Receipt once the order is actually dispatched/shipped or GHN is delivering
                                         $is_b2b_release    = !empty($order['batch_id']);
                                         $show_received_btn = ($order['status'] !== 'delivered' && $order['status'] !== 'cancelled')
-                                                          && ($ghn_status_now === 'delivering' || !empty($order['batch_id']) || $order['status'] === 'shipped');
+                                                          && ($order['status'] === 'shipped' || ($order['batch_status'] ?? '') === 'dispatched' || $ghn_status_now === 'delivering');
                                         
                                         // Allow reporting discrepancy for any in-transit or delivered order
                                         $can_report_issue  = in_array($order['status'], ['shipped', 'delivered']);
@@ -351,7 +459,7 @@ include INCLUDES_PATH . '/header.php';
 
                                         <?php if ($order['status'] === 'delivered'): ?>
                                             <span class="badge badge-success px-3 py-2 font-weight-bold shadow-sm">
-                                                <i class="fas fa-check-circle mr-1"></i> Đã hoàn tất giao nhận
+                                                <i class="fas fa-check-circle mr-1"></i> Delivery Completed
                                             </span>
                                         <?php endif; ?>
 
@@ -360,23 +468,23 @@ include INCLUDES_PATH . '/header.php';
                                                     class="btn btn-sm btn-success btn-mark-received shadow-sm font-weight-bold"
                                                     data-order-id="<?= $order['id'] ?>"
                                                     data-order-num="<?= str_pad($order['id'], 5, '0', STR_PAD_LEFT) ?>">
-                                                <i class="fas fa-check-circle mr-1"></i> <?= $is_b2b_release ? "Đã nhận đủ hàng (Biên bản)" : "I've Received My Order" ?>
+                                                <i class="fas fa-check-circle mr-1"></i> <?= $is_b2b_release ? "Confirm Full Receipt (Manifest)" : "I've Received My Order" ?>
                                             </button>
                                         <?php endif; ?>
 
                                         <?php if (!empty($order['dispute_id'])): ?>
                                             <a href="messages.php?tab=tickets"
                                                class="btn btn-sm btn-outline-warning text-dark shadow-sm font-weight-bold"
-                                               title="Xem tiến độ giải quyết ticket của kho">
-                                                <i class="fas fa-ticket-alt text-warning mr-1"></i> Xem Tiến Độ Ticket #DISP-<?= str_pad($order['dispute_id'], 4, '0', STR_PAD_LEFT) ?>
+                                               title="View ticket resolution progress">
+                                                <i class="fas fa-ticket-alt text-warning mr-1"></i> Ticket Progress #DISP-<?= str_pad($order['dispute_id'], 4, '0', STR_PAD_LEFT) ?>
                                             </a>
                                         <?php elseif ($can_report_issue): ?>
                                             <button type="button"
                                                     class="btn btn-sm btn-outline-warning text-dark btn-report-issue shadow-sm font-weight-bold"
                                                     data-order-id="<?= $order['id'] ?>"
                                                     data-order-num="<?= str_pad($order['id'], 5, '0', STR_PAD_LEFT) ?>"
-                                                    title="Báo cáo thiếu món, thiếu số lượng hoặc hàng hư hỏng">
-                                                <i class="fas fa-exclamation-triangle text-warning mr-1"></i> Báo thiếu hàng / Khiếu nại
+                                                    title="Report missing items, shortage, or damaged goods">
+                                                <i class="fas fa-exclamation-triangle text-warning mr-1"></i> Report Shortage / Issue
                                             </button>
                                         <?php endif; ?>
 
@@ -669,7 +777,7 @@ include INCLUDES_PATH . '/header.php';
             <div class="modal-header bg-warning text-dark" style="border:none;">
                 <h5 class="modal-title font-weight-bold" id="reportIssueModalLabel">
                     <i class="fas fa-exclamation-triangle mr-2"></i>
-                    Báo thiếu món / Khiếu nại đợt giao — Đơn <span id="report-order-num"></span>
+                    Report Delivery Issue — Order <span id="report-order-num"></span>
                 </h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">&times;</span>
@@ -677,26 +785,26 @@ include INCLUDES_PATH . '/header.php';
             </div>
             <div class="modal-body">
                 <p class="text-muted small mb-3">
-                    Nếu đợt giao nhận có sai lệch so với phiếu xuất kho hoặc có sản phẩm bị thiếu/hư hại, vui lòng gửi phản hồi để quản lý kho hỗ trợ đối soát hoặc giao bù ngay.
+                    If your shipment has discrepancies compared to the dispatch manifest or arrived with missing/damaged goods, submit a report below for immediate warehouse verification, redelivery, or credit adjustment.
                 </p>
                 <div class="form-group">
-                    <label class="font-weight-bold small text-dark">Loại sự cố phát sinh <span class="text-danger">*</span></label>
+                    <label class="font-weight-bold small text-dark">Issue Category <span class="text-danger">*</span></label>
                     <select id="report-issue-type" class="form-control">
-                        <option value="missing_items">Thiếu sản phẩm / Thiếu số lượng thùng/kiện</option>
-                        <option value="damaged_goods">Hàng hóa bị móp méo / Hư hỏng trong vận chuyển</option>
-                        <option value="wrong_items">Giao sai mặt hàng / Sai quy cách so với đơn</option>
-                        <option value="other">Vấn đề khác</option>
+                        <option value="missing_items">Missing Items / Case Shortage</option>
+                        <option value="damaged_goods">Damaged or Dented Packaging in Transit</option>
+                        <option value="wrong_items">Wrong Items / Incorrect Packaging Spec</option>
+                        <option value="other">Other Delivery Issue</option>
                     </select>
                 </div>
                 <div class="form-group">
-                    <label class="font-weight-bold small text-dark">Mô tả chi tiết sản phẩm & số lượng bị thiếu <span class="text-danger">*</span></label>
+                    <label class="font-weight-bold small text-dark">Detailed Description of Missing/Damaged Items <span class="text-danger">*</span></label>
                     <textarea id="report-details" class="form-control" rows="3" 
-                              placeholder="Ví dụ: Đơn đặt 5 thùng mì Hảo Hảo tôm chua cay, nhưng khi mở kiện xe tải kiểm tra chỉ có 4 thùng, thiếu 1 thùng..." required></textarea>
+                              placeholder="Example: Ordered 5 boxes of Hao Hao Hot & Sour Shrimp Noodles, received only 4 boxes upon truck handover (1 box missing)..." required></textarea>
                 </div>
                 <div class="form-group">
-                    <label class="font-weight-bold small text-dark"><i class="fas fa-camera mr-1 text-primary"></i> Đính kèm ảnh chụp biên bản bàn giao hoặc hàng lỗi</label>
+                    <label class="font-weight-bold small text-dark"><i class="fas fa-camera mr-1 text-primary"></i> Attach Signed Delivery Slip or Damage Photo</label>
                     <input type="file" id="report-evidence-file" class="form-control-file" accept="image/png, image/jpeg, image/webp" onchange="previewDisputeImage(this)">
-                    <small class="text-muted d-block mt-1">Khuyến khích chụp Phiếu xuất kho có chữ ký xác nhận của tài xế xe tải để kho đối soát ngay.</small>
+                    <small class="text-muted d-block mt-1">Uploading the delivery manifest co-signed by the driver speeds up warehouse verification.</small>
                     <div id="report-img-preview-wrap" class="mt-2" style="display:none;">
                         <img id="report-img-preview" src="" class="img-thumbnail" style="max-height: 110px;">
                     </div>
@@ -705,11 +813,11 @@ include INCLUDES_PATH . '/header.php';
                 <div id="report-success" class="alert alert-success mt-2" style="display:none;"></div>
             </div>
             <div class="modal-footer" style="border:none; background:#f8f9fa;">
-                <button type="button" class="btn btn-secondary" data-dismiss="modal">Đóng</button>
+                <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
                 <button type="button" class="btn btn-warning font-weight-bold text-dark" id="confirm-report-btn">
-                    <span id="report-btn-text"><i class="fas fa-paper-plane mr-1"></i> Gửi biên bản phản hồi</span>
+                    <span id="report-btn-text"><i class="fas fa-paper-plane mr-1"></i> Submit Dispute Claim</span>
                     <span id="report-btn-loading" style="display:none;">
-                        <span class="spinner-border spinner-border-sm mr-1"></span> Đang gửi...
+                        <span class="spinner-border spinner-border-sm mr-1"></span> Submitting...
                     </span>
                 </button>
             </div>
@@ -760,7 +868,7 @@ function previewDisputeImage(input) {
 
         if (!details) {
             var err = document.getElementById('report-error');
-            err.textContent = 'Vui lòng nhập mô tả chi tiết sản phẩm thiếu hoặc sự cố.';
+            err.textContent = 'Please describe the missing items or delivery issue in detail.';
             err.style.display = 'block';
             return;
         }
@@ -789,7 +897,7 @@ function previewDisputeImage(input) {
         .then(function (json) {
             if (json.status === 'success') {
                 var succ = document.getElementById('report-success');
-                succ.textContent = json.message || 'Phản hồi đã được gửi thành công.';
+                succ.textContent = json.message || 'Dispute ticket submitted successfully.';
                 succ.style.display = 'block';
                 setTimeout(function () {
                     $('#reportIssueModal').modal('hide');
@@ -797,7 +905,7 @@ function previewDisputeImage(input) {
                 }, 1800);
             } else {
                 var err = document.getElementById('report-error');
-                err.textContent = json.message || 'Có lỗi xảy ra, vui lòng thử lại.';
+                err.textContent = json.message || 'An error occurred. Please try again.';
                 err.style.display = 'block';
                 document.getElementById('report-btn-text').style.display    = 'inline';
                 document.getElementById('report-btn-loading').style.display = 'none';
@@ -806,7 +914,7 @@ function previewDisputeImage(input) {
         })
         .catch(function (e) {
             var err = document.getElementById('report-error');
-            err.textContent = 'Lỗi kết nối mạng: ' + e.message;
+            err.textContent = 'Network connection error: ' + e.message;
             err.style.display = 'block';
             document.getElementById('report-btn-text').style.display    = 'inline';
             document.getElementById('report-btn-loading').style.display = 'none';

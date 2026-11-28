@@ -15,7 +15,7 @@ require_once ROOT_PATH . '/app/config/db_connect.php';
 $conn = getDbConnection();
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= get_current_lang() ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,6 +29,11 @@ $conn = getDbConnection();
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/all.css">
     <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/admin.css?v=<?= time() ?>">
     <script src="<?= BASE_URL ?>/assets/js/jquery-3.2.1.min.js"></script>
+    <script>
+        window.BASE_URL = '<?= BASE_URL ?>';
+        window.DK_LANG = '<?= get_current_lang() ?>';
+    </script>
+    <script src="<?= BASE_URL ?>/assets/js/i18n.js?v=<?= file_exists(ROOT_PATH . '/assets/js/i18n.js') ? filemtime(ROOT_PATH . '/assets/js/i18n.js') : time() ?>" defer></script>
     <?php if (isset($extra_styles)) {
         foreach ($extra_styles as $style) {
             echo '<link rel="stylesheet" href="' . htmlspecialchars($style) . '">' . "\n";
@@ -78,7 +83,7 @@ $conn = getDbConnection();
                 ?>
                 <li class="<?= ($page_name == 'disputes') ? 'active' : '' ?>">
                     <a href="<?= BASE_URL ?>/admin/disputes.php">
-                        <i class="fas fa-exclamation-triangle text-warning"></i> Khiếu Nại &amp; Tickets
+                        <i class="fas fa-exclamation-triangle text-warning"></i> Disputes &amp; Tickets
                         <?php if ($dispute_badge_cnt > 0): ?>
                             <span class="badge badge-warning text-dark font-weight-bold float-right mt-1"><?= $dispute_badge_cnt ?></span>
                         <?php endif; ?>
@@ -102,6 +107,9 @@ $conn = getDbConnection();
                 <li class="<?= ($page_name == 'smtp_settings') ? 'active' : '' ?>">
                     <a href="<?= BASE_URL ?>/admin/smtp_settings.php"><i class="fas fa-envelope"></i> SMTP Settings</a>
                 </li>
+                <li class="<?= ($page_name == 'account') ? 'active' : '' ?>">
+                    <a href="<?= BASE_URL ?>/admin/account.php"><i class="fas fa-user-shield"></i> Admin Account</a>
+                </li>
             </ul>
             <ul class="list-unstyled CTAs">
                 <li>
@@ -119,9 +127,10 @@ $conn = getDbConnection();
                         <span>Toggle Sidebar</span>
                     </button>
                     <div class="ml-auto d-flex align-items-center">
-                        <span class="mr-3 text-dark font-weight-bold">
-                            <i class="fas fa-user-circle"></i> <?= htmlspecialchars($_SESSION['user_name'] ?? 'Admin') ?>
-                        </span>
+                        <?= render_lang_switcher('admin') ?>
+                        <a href="<?= BASE_URL ?>/admin/account.php" class="mr-3 text-dark font-weight-bold" style="text-decoration: none;" title="Manage Admin Profile &amp; Password">
+                            <i class="fas fa-user-circle text-primary"></i> <?= htmlspecialchars($_SESSION['user_name'] ?? 'Admin') ?>
+                        </a>
                         <a href="<?= BASE_URL ?>/app/handlers/logout.php" class="btn btn-sm btn-danger"><i class="fas fa-sign-out-alt"></i> Logout</a>
                     </div>
                 </div>

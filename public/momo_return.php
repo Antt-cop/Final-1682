@@ -69,23 +69,49 @@ if (!$isValidSignature) {
         $statusText = 'Payment transaction via MoMo E-Wallet was successful!';
         $statusBadge = '<span class="badge badge-success px-3 py-2"><i class="fas fa-check-circle mr-1"></i> Payment Successful</span>';
 
-        // Update Database order to 'paid' if currently unpaid
+        // Update Database order & handle B2B partial_deposit vs immediate payment
         if ($orderData && $orderData['payment_status'] !== 'paid') {
-            $updateStmt = $conn->prepare("UPDATE orders SET payment_status = 'paid', payment_method = 'momo', status = 'processing' WHERE id = ?");
-            if ($updateStmt) {
-                $updateStmt->bind_param("i", $dbOrderId);
-                $updateStmt->execute();
-            }
+            $userId = (int)($orderData['user_id'] ?? ($_SESSION['user_id'] ?? 0));
+            $isPartialDeposit = (($orderData['payment_mode'] ?? '') === 'partial_deposit' && (float)$orderData['deposit_amount'] > 0);
 
-            // Record log in order_logs
-            $logNote = "MoMo Payment Success. Trans ID: " . $transId . " (" . $payType . "). Amount: " . format_vnd($amount);
-            $userId = $orderData['user_id'] ?? ($_SESSION['user_id'] ?? 0);
-            $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, ?, 'processing', ?, 'paid', ?, NOW())");
-            if ($logStmt) {
-                $oldStatus = $orderData['status'];
-                $oldPayStatus = $orderData['payment_status'];
-                $logStmt->bind_param("iisss", $dbOrderId, $userId, $oldStatus, $oldPayStatus, $logNote);
-                $logStmt->execute();
+            if ($isPartialDeposit) {
+                // Only record deferred debt once when transitioning out of 'pending'
+                if ($orderData['status'] === 'pending') {
+                    $updateStmt = $conn->prepare("UPDATE orders SET payment_method = 'momo', status = 'processing' WHERE id = ? AND status = 'pending'");
+                    if ($updateStmt) {
+                        $updateStmt->bind_param("i", $dbOrderId);
+                        $updateStmt->execute();
+                        if ($updateStmt->affected_rows > 0) {
+                            require_once ROOT_PATH . '/app/services/CreditManagementService.php';
+                            $creditSvc = new CreditManagementService($conn);
+                            $deferredDebt = max(0.0, (float)$orderData['total_amount'] - (float)$orderData['deposit_amount']);
+                            $creditSvc->recordDebt($userId, $deferredDebt);
+
+                            $logNote = "MoMo Security Deposit Paid (" . format_vnd($amount) . "). Remaining " . format_vnd($deferredDebt) . " recorded to B2B Trade Credit / SOA. Trans ID: " . $transId;
+                            $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, 'pending', 'processing', 'unpaid', 'unpaid', ?, NOW())");
+                            if ($logStmt) {
+                                $logStmt->bind_param("iis", $dbOrderId, $userId, $logNote);
+                                $logStmt->execute();
+                            }
+                        }
+                    }
+                }
+                $statusText = 'Security down-payment paid via MoMo! Remaining balance has been deferred to your B2B Statement of Account.';
+            } else {
+                $updateStmt = $conn->prepare("UPDATE orders SET payment_status = 'paid', payment_method = 'momo', status = 'processing' WHERE id = ?");
+                if ($updateStmt) {
+                    $updateStmt->bind_param("i", $dbOrderId);
+                    $updateStmt->execute();
+                }
+
+                $logNote = "MoMo Payment Success. Trans ID: " . $transId . " (" . $payType . "). Amount: " . format_vnd($amount);
+                $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, ?, 'processing', ?, 'paid', ?, NOW())");
+                if ($logStmt) {
+                    $oldStatus = $orderData['status'];
+                    $oldPayStatus = $orderData['payment_status'];
+                    $logStmt->bind_param("iisss", $dbOrderId, $userId, $oldStatus, $oldPayStatus, $logNote);
+                    $logStmt->execute();
+                }
             }
         }
 
@@ -97,7 +123,18 @@ if (!$isValidSignature) {
         $statusBadge = '<span class="badge badge-warning text-dark px-3 py-2"><i class="fas fa-exclamation-triangle mr-1"></i> Payment Incomplete</span>';
 
         if ($orderData) {
-            $logNote = "MoMo Payment Failed/Cancelled. Code: " . $resultCode . " - " . $message;
+            // Release reserved stock if pending gateway payment failed/cancelled
+            if ($orderData['status'] === 'pending' && $orderData['payment_status'] === 'unpaid') {
+                $conn->query("UPDATE orders SET status = 'cancelled' WHERE id = $dbOrderId AND status = 'pending'");
+                $it_res = $conn->query("SELECT product_id, quantity, unit_ratio FROM order_items WHERE order_id = $dbOrderId");
+                if ($it_res) {
+                    while ($it = $it_res->fetch_assoc()) {
+                        $restore = intval($it['quantity']) * max(1, intval($it['unit_ratio'] ?? 1));
+                        $conn->query("UPDATE products SET stock_quantity = stock_quantity + $restore WHERE id = " . intval($it['product_id']));
+                    }
+                }
+            }
+            $logNote = "MoMo Payment Failed/Cancelled (Stock Restored). Code: " . $resultCode . " - " . $message;
             $userId = $orderData['user_id'] ?? ($_SESSION['user_id'] ?? 0);
             $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, 'pending', 'cancelled', 'unpaid', 'unpaid', ?, NOW())");
             if ($logStmt) {

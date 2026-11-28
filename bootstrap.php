@@ -67,3 +67,6 @@ if (!function_exists('asset_img')) {
 // ── Packaging & Inventory Helper ───────────────────────────────────────────
 require_once APP_PATH . '/helpers/packaging_helper.php';
 
+// ── Bilingual (EN / VI) Language Helper ────────────────────────────────────
+require_once APP_PATH . '/helpers/lang_helper.php';
+

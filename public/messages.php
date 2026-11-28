@@ -1,7 +1,7 @@
 <?php
 if (!defined('ROOT_PATH')) { require_once __DIR__ . '/../bootstrap.php'; }
 $page_name = 'messages';
-$page_title = 'My Messages - Dong Khoi Store';
+$page_title = 'Messages & Dispute Tickets - Dong Khoi Store';
 
 session_start();
 if (!isset($_SESSION['user_id'])) {
@@ -97,10 +97,10 @@ if ($chk_d && $chk_d->num_rows > 0) {
 }
 
 $issue_labels = [
-    'missing_items' => 'Thiếu sản phẩm / Thiếu số lượng thùng/kiện',
-    'damaged_goods' => 'Hàng hóa bị móp méo / Hư hại bao bì',
-    'wrong_items'   => 'Giao sai sản phẩm / Sai quy cách so với đơn',
-    'other'         => 'Vấn đề phát sinh khác'
+    'missing_items' => 'Missing Items / Case Shortage',
+    'damaged_goods' => 'Damaged or Dented Packaging',
+    'wrong_items'   => 'Wrong Items / Incorrect Packaging Spec',
+    'other'         => 'Other Delivery Issue'
 ];
 
 include INCLUDES_PATH . '/header.php';
@@ -111,11 +111,11 @@ include INCLUDES_PATH . '/header.php';
         <div class="container">
             <div class="row">
                 <div class="col-lg-12">
-                    <h2>Trung Tâm Tin Nhắn & Khiếu Nại B2B</h2>
+                    <h2>B2B Messages &amp; Dispute Center</h2>
                     <ul class="breadcrumb">
-                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/index.php">Trang chủ</a></li>
-                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/public/my-account.php">Tài khoản</a></li>
-                        <li class="breadcrumb-item active">Hỗ trợ & Khiếu nại</li>
+                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/index.php">Home</a></li>
+                        <li class="breadcrumb-item"><a href="<?= BASE_URL ?>/public/my-account.php">My Account</a></li>
+                        <li class="breadcrumb-item active">Messages &amp; Tickets</li>
                     </ul>
                 </div>
             </div>
@@ -126,13 +126,13 @@ include INCLUDES_PATH . '/header.php';
         <!-- Support Navigation Tabs -->
         <ul class="nav nav-pills mb-4" id="supportTabs">
             <li class="nav-item">
-                <a class="nav-link <?= $tab !== 'tickets' ? 'active bg-success font-weight-bold shadow-sm' : 'text-dark bg-white border' ?>" href="messages.php">
-                    <i class="fas fa-comments mr-2"></i> Tin nhắn trao đổi
+                <a class="nav-link <?= $tab !== 'tickets' ? 'active bg-primary text-white font-weight-bold shadow-sm' : 'text-dark bg-white border' ?>" href="messages.php">
+                    <i class="fas fa-comments mr-2"></i> Direct Messages
                 </a>
             </li>
             <li class="nav-item ml-2">
                 <a class="nav-link <?= $tab === 'tickets' ? 'active bg-warning text-dark font-weight-bold shadow-sm' : 'text-dark bg-white border' ?>" href="messages.php?tab=tickets">
-                    <i class="fas fa-exclamation-triangle mr-2 text-warning"></i> Phiếu khiếu nại đợt giao (Tickets)
+                    <i class="fas fa-exclamation-triangle mr-2 text-warning"></i> Delivery Dispute Tickets
                     <?php if (count($my_disputes) > 0): ?>
                         <span class="badge badge-dark ml-1"><?= count($my_disputes) ?></span>
                     <?php endif; ?>
@@ -145,43 +145,43 @@ include INCLUDES_PATH . '/header.php';
             <div class="card shadow-sm border-0 rounded-lg">
                 <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
                     <h5 class="m-0 font-weight-bold text-dark">
-                        <i class="fas fa-ticket-alt text-warning mr-2"></i> Danh Sách Phiếu Khiếu Nại & Báo Thiếu Hàng (<?= count($my_disputes) ?>)
+                        <i class="fas fa-ticket-alt text-warning mr-2"></i> Delivery Dispute &amp; Shortage Tickets (<?= count($my_disputes) ?>)
                     </h5>
-                    <a href="tracking.php" class="btn btn-sm btn-outline-success font-weight-bold">
-                        <i class="fas fa-truck mr-1"></i> Đến trang Theo dõi đơn hàng
+                    <a href="tracking.php" class="btn btn-sm btn-outline-primary font-weight-bold">
+                        <i class="fas fa-truck mr-1"></i> Go to Order Tracking
                     </a>
                 </div>
                 <div class="card-body p-0">
                     <?php if (empty($my_disputes)): ?>
                         <div class="p-5 text-center text-muted">
                             <i class="fas fa-check-circle text-success fa-3x mb-3"></i>
-                            <h5>Quý khách chưa gửi phiếu khiếu nại nào</h5>
-                            <p class="small text-muted">Nếu đơn hàng nhận được có sai lệch số lượng hoặc hàng móp méo, quý khách có thể gửi báo cáo tại trang <a href="tracking.php">Theo dõi đơn hàng</a>.</p>
+                            <h5>You have not submitted any dispute tickets</h5>
+                            <p class="small text-muted">If your shipment has missing cases or damaged goods, you can submit an inspection claim on the <a href="tracking.php">Order Tracking</a> page.</p>
                         </div>
                     <?php else: ?>
                         <div class="table-responsive">
                             <table class="table table-hover mb-0 align-middle">
                                 <thead class="bg-light">
                                     <tr>
-                                        <th>Mã Phiếu</th>
-                                        <th>Đơn Hàng</th>
-                                        <th>Sự Cố</th>
-                                        <th>Bằng Chứng</th>
-                                        <th>Trạng Thái</th>
-                                        <th>Phương Án Giải Quyết Của Kho</th>
-                                        <th>Thời Gian</th>
-                                        <th class="text-center">Thao Tác</th>
+                                        <th>Ticket ID</th>
+                                        <th>Order</th>
+                                        <th>Reported Issue</th>
+                                        <th>Evidence</th>
+                                        <th>Status</th>
+                                        <th>Warehouse Resolution</th>
+                                        <th>Submitted</th>
+                                        <th class="text-center">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <?php foreach ($my_disputes as $disp): ?>
                                         <?php 
                                              $st_badge = 'secondary';
-                                             $st_text  = 'Chờ tiếp nhận';
-                                             if ($disp['status'] === 'pending') { $st_badge = 'warning text-dark'; $st_text = 'Chờ kho đối soát'; }
-                                             elseif ($disp['status'] === 'resolved_redeliver') { $st_badge = 'info'; $st_text = 'Đã duyệt giao bù'; }
-                                             elseif ($disp['status'] === 'resolved_credit') { $st_badge = 'success'; $st_text = 'Đã khấu trừ công nợ'; }
-                                             elseif ($disp['status'] === 'rejected') { $st_badge = 'danger'; $st_text = 'Đã từ chối'; }
+                                             $st_text  = 'Pending';
+                                             if ($disp['status'] === 'pending') { $st_badge = 'warning text-dark'; $st_text = 'Under Review'; }
+                                             elseif ($disp['status'] === 'resolved_redeliver') { $st_badge = 'info'; $st_text = 'Redelivery Approved'; }
+                                             elseif ($disp['status'] === 'resolved_credit') { $st_badge = 'success'; $st_text = 'Credit Deducted'; }
+                                             elseif ($disp['status'] === 'rejected') { $st_badge = 'danger'; $st_text = 'Rejected'; }
                                         ?>
                                         <tr>
                                             <td><strong>#DISP-<?= str_pad($disp['id'], 4, '0', STR_PAD_LEFT) ?></strong></td>
@@ -200,14 +200,14 @@ include INCLUDES_PATH . '/header.php';
                                             </td>
                                             <td>
                                                 <?php if (!empty($disp['evidence_image'])): ?>
-                                                    <a href="<?= BASE_URL ?>/<?= htmlspecialchars($disp['evidence_image']) ?>" target="_blank" title="Xem ảnh">
+                                                    <a href="<?= BASE_URL ?>/<?= htmlspecialchars($disp['evidence_image']) ?>" target="_blank" title="View photo evidence">
                                                         <img src="<?= BASE_URL ?>/<?= htmlspecialchars($disp['evidence_image']) ?>" 
                                                              class="rounded border shadow-sm" 
                                                              style="width: 45px; height: 45px; object-fit: cover;" 
-                                                             alt="Chứng từ">
+                                                             alt="Evidence">
                                                     </a>
                                                 <?php else: ?>
-                                                    <span class="text-muted small">Không đính kèm</span>
+                                                    <span class="text-muted small">None</span>
                                                 <?php endif; ?>
                                             </td>
                                             <td>
@@ -217,20 +217,20 @@ include INCLUDES_PATH . '/header.php';
                                             </td>
                                             <td>
                                                 <?php if ($disp['status'] === 'pending'): ?>
-                                                    <small class="text-muted"><i class="fas fa-spinner fa-spin mr-1"></i> Kho đang đối soát biên bản xe tải...</small>
+                                                    <small class="text-muted"><i class="fas fa-spinner fa-spin mr-1"></i> Warehouse verifying dispatch slip...</small>
                                                 <?php elseif ($disp['status'] === 'resolved_redeliver'): ?>
                                                     <div class="small text-info font-weight-bold">
-                                                        <i class="fas fa-truck mr-1"></i> Lịch giao bù: <?= date('d/m/Y', strtotime($disp['redelivery_date'])) ?>
+                                                        <i class="fas fa-truck mr-1"></i> Redelivery Date: <?= date('d/m/Y', strtotime($disp['redelivery_date'])) ?>
                                                     </div>
                                                     <small class="text-muted"><?= htmlspecialchars($disp['resolution_note']) ?></small>
                                                 <?php elseif ($disp['status'] === 'resolved_credit'): ?>
                                                     <div class="small text-success font-weight-bold">
-                                                        <i class="fas fa-check-circle mr-1"></i> Giảm trừ: -<?= format_vnd($disp['deduction_amount']) ?>
+                                                        <i class="fas fa-check-circle mr-1"></i> Deducted: -<?= format_vnd($disp['deduction_amount']) ?>
                                                     </div>
-                                                    <small class="text-muted"><?= htmlspecialchars($disp['resolution_note'] ?: 'Đã cập nhật vào công nợ') ?></small>
+                                                    <small class="text-muted"><?= htmlspecialchars($disp['resolution_note'] ?: 'Applied to Statement of Account') ?></small>
                                                 <?php elseif ($disp['status'] === 'rejected'): ?>
                                                     <div class="small text-danger font-weight-bold">
-                                                        <i class="fas fa-times mr-1"></i> Không được duyệt
+                                                        <i class="fas fa-times mr-1"></i> Not Approved
                                                     </div>
                                                     <small class="text-muted"><?= htmlspecialchars($disp['resolution_note']) ?></small>
                                                 <?php endif; ?>
@@ -239,7 +239,7 @@ include INCLUDES_PATH . '/header.php';
                                             <td class="text-center">
                                                 <button type="button" class="btn btn-sm btn-outline-primary font-weight-bold" 
                                                         onclick='openCustomerTicketModal(<?= htmlspecialchars(json_encode($disp), ENT_QUOTES, "UTF-8") ?>)'>
-                                                    <i class="fas fa-eye mr-1"></i> Chi tiết
+                                                    <i class="fas fa-eye mr-1"></i> Details
                                                 </button>
                                             </td>
                                         </tr>
@@ -257,7 +257,7 @@ include INCLUDES_PATH . '/header.php';
                     <div class="modal-content" style="border-radius:12px; overflow:hidden;">
                         <div class="modal-header bg-dark text-white">
                             <h5 class="modal-title font-weight-bold">
-                                <i class="fas fa-ticket-alt mr-2 text-warning"></i> Chi Tiết Phiếu Khiếu Nại <span id="ctm-ticket-code"></span>
+                                <i class="fas fa-ticket-alt mr-2 text-warning"></i> Dispute Ticket Details <span id="ctm-ticket-code"></span>
                             </h5>
                             <button type="button" class="close text-white" data-dismiss="modal"><span>&times;</span></button>
                         </div>
@@ -265,10 +265,10 @@ include INCLUDES_PATH . '/header.php';
                             <!-- Populated dynamically via JS -->
                         </div>
                         <div class="modal-footer bg-light d-flex justify-content-between">
-                            <a href="messages.php?with=1" class="btn btn-outline-success font-weight-bold">
-                                <i class="fas fa-comments mr-1"></i> Nhắn Tin Trao Đổi Với Kho
+                            <a href="messages.php?with=1" class="btn btn-outline-primary font-weight-bold">
+                                <i class="fas fa-comments mr-1"></i> Message Warehouse Support
                             </a>
-                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Đóng</button>
+                            <button type="button" class="btn btn-secondary" data-dismiss="modal">Close</button>
                         </div>
                     </div>
                 </div>
@@ -281,7 +281,7 @@ include INCLUDES_PATH . '/header.php';
             <div class="col-md-4 border-right pr-0">
                 <div class="bg-white border rounded-left" style="overflow:hidden;">
                     <div class="p-3 border-bottom" style="background:#f8f9fa;">
-                        <h6 class="mb-0"><i class="fas fa-inbox mr-2 text-success"></i> Conversations</h6>
+                        <h6 class="mb-0"><i class="fas fa-inbox mr-2 text-primary"></i> Conversations</h6>
                     </div>
                     <?php if (empty($conversations)): ?>
                         <div class="p-4 text-center text-muted">
@@ -295,7 +295,7 @@ include INCLUDES_PATH . '/header.php';
                         <a href="?with=<?= $c['other_user'] ?>"
                            class="d-flex align-items-center p-3 border-bottom text-dark <?= $conv_with == $c['other_user'] ? 'bg-light' : '' ?>"
                            style="text-decoration:none;">
-                            <div class="bg-success text-white rounded-circle d-flex align-items-center justify-content-center mr-3 flex-shrink-0"
+                            <div class="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center mr-3 flex-shrink-0"
                                  style="width:42px;height:42px;font-weight:bold;font-size:13px;">
                                 <?= $initials ?>
                             </div>
@@ -321,7 +321,7 @@ include INCLUDES_PATH . '/header.php';
                         <!-- Thread Header -->
                         <div class="p-3 border-bottom d-flex align-items-center" style="background:#f8f9fa;">
                             <?php $ou_display = htmlspecialchars($other_user['institution_name'] ?: $other_user['username']); ?>
-                            <div class="bg-success text-white rounded-circle d-flex align-items-center justify-content-center mr-3"
+                            <div class="bg-primary text-white rounded-circle d-flex align-items-center justify-content-center mr-3"
                                  style="width:38px;height:38px;font-weight:bold;font-size:12px;">
                                 <?= substr(strtoupper($other_user['username']), 0, 2) ?>
                             </div>
@@ -338,7 +338,7 @@ include INCLUDES_PATH . '/header.php';
                                     <small class="text-muted d-block <?= $is_mine ? 'text-right' : '' ?>"><?= htmlspecialchars($msg['subject']) ?></small>
                                     <?php endif; ?>
                                     <div class="px-3 py-2 rounded"
-                                         style="<?= $is_mine ? 'background:#d4edda;color:#155724;' : 'background:#fff;border:1px solid #dee2e6;' ?>">
+                                         style="<?= $is_mine ? 'background:#dbeafe;color:#1e3a8a;' : 'background:#fff;border:1px solid #dee2e6;' ?>">
                                         <?= nl2br(htmlspecialchars($msg['body'])) ?>
                                     </div>
                                     <small class="text-muted d-block <?= $is_mine ? 'text-right' : '' ?>" style="font-size:11px;">
@@ -358,7 +358,7 @@ include INCLUDES_PATH . '/header.php';
                                               placeholder="Type your message..." required
                                               style="resize:none;"></textarea>
                                     <div class="input-group-append">
-                                        <button type="submit" class="btn btn-success">
+                                        <button type="submit" class="btn btn-primary">
                                             <i class="fas fa-paper-plane"></i>
                                         </button>
                                     </div>
@@ -418,74 +418,74 @@ function openCustomerTicketModal(disp) {
     var issueName = issueLabels[disp.issue_type] || disp.issue_type;
     
     var stBadge = 'secondary';
-    var stText = 'Chờ tiếp nhận';
-    if (disp.status === 'pending') { stBadge = 'warning text-dark'; stText = 'Đang Chờ Kho Đối Soát'; }
-    else if (disp.status === 'resolved_redeliver') { stBadge = 'info'; stText = 'Kho Đã Duyệt Giao Bù Hàng'; }
-    else if (disp.status === 'resolved_credit') { stBadge = 'success'; stText = 'Kho Đã Khấu Trừ Công Nợ'; }
-    else if (disp.status === 'rejected') { stBadge = 'danger'; stText = 'Kho Đã Từ Chối Yêu Cầu'; }
+    var stText = 'Pending';
+    if (disp.status === 'pending') { stBadge = 'warning text-dark'; stText = 'Under Warehouse Review'; }
+    else if (disp.status === 'resolved_redeliver') { stBadge = 'info'; stText = 'Redelivery Approved'; }
+    else if (disp.status === 'resolved_credit') { stBadge = 'success'; stText = 'Credit Deduction Applied'; }
+    else if (disp.status === 'rejected') { stBadge = 'danger'; stText = 'Claim Not Approved'; }
 
     var html = '';
     html += '<div class="row mb-3">';
     html += '<div class="col-md-6 mb-2">';
     html += '<div class="p-3 bg-light rounded border h-100">';
-    html += '<small class="text-muted d-block font-weight-bold">MÃ ĐƠN HÀNG LIÊN QUAN</small>';
+    html += '<small class="text-muted d-block font-weight-bold">RELATED ORDER ID</small>';
     html += '<h5 class="font-weight-bold text-primary mb-1">#' + String(disp.order_id).padStart(5, '0') + '</h5>';
-    html += '<small class="text-muted">Ngày gửi khiếu nại: ' + new Date(disp.created_at).toLocaleString('vi-VN') + '</small>';
+    html += '<small class="text-muted">Submitted on: ' + new Date(disp.created_at).toLocaleString('en-GB') + '</small>';
     html += '</div></div>';
 
     html += '<div class="col-md-6 mb-2">';
     html += '<div class="p-3 bg-light rounded border h-100">';
-    html += '<small class="text-muted d-block font-weight-bold">TIẾN ĐỘ XỬ LÝ CỦA KHO</small>';
+    html += '<small class="text-muted d-block font-weight-bold">WAREHOUSE RESOLUTION STATUS</small>';
     html += '<span class="badge badge-' + stBadge + ' px-3 py-2 font-weight-bold" style="font-size:13px;">' + stText + '</span>';
-    html += '<div class="small text-muted mt-1">' + (disp.resolved_at ? ('Đã xử lý lúc: ' + new Date(disp.resolved_at).toLocaleString('vi-VN')) : 'Đang trong quy trình đối soát xe tải') + '</div>';
+    html += '<div class="small text-muted mt-1">' + (disp.resolved_at ? ('Resolved at: ' + new Date(disp.resolved_at).toLocaleString('en-GB')) : 'Awaiting fleet & CCTV verification') + '</div>';
     html += '</div></div></div>';
 
     // Issue Details & Evidence
     html += '<div class="card border-warning mb-3">';
     html += '<div class="card-header bg-warning text-dark font-weight-bold py-2">';
-    html += '<i class="fas fa-exclamation-triangle mr-1"></i> Sự Cố Báo Cáo: ' + issueName;
+    html += '<i class="fas fa-exclamation-triangle mr-1"></i> Reported Issue: ' + issueName;
     html += '</div>';
     html += '<div class="card-body">';
-    html += '<p class="mb-1 font-weight-bold">Chi tiết sự cố:</p>';
-    html += '<div class="p-3 bg-light rounded border mb-3 font-italic" style="white-space:pre-line;">' + (disp.details || 'Không có mô tả') + '</div>';
+    html += '<p class="mb-1 font-weight-bold">Issue Description:</p>';
+    html += '<div class="p-3 bg-light rounded border mb-3 font-italic" style="white-space:pre-line;">' + (disp.details || 'No description provided') + '</div>';
     if (disp.evidence_image) {
-        html += '<label class="font-weight-bold d-block"><i class="fas fa-camera mr-1 text-primary"></i> Ảnh biên bản / Bằng chứng quý khách đã gửi:</label>';
+        html += '<label class="font-weight-bold d-block"><i class="fas fa-camera mr-1 text-primary"></i> Attached Delivery Slip / Photo Evidence:</label>';
         html += '<a href="<?= BASE_URL ?>/' + disp.evidence_image + '" target="_blank">';
-        html += '<img src="<?= BASE_URL ?>/' + disp.evidence_image + '" class="img-thumbnail" style="max-height:160px; cursor:zoom-in;" title="Bấm để phóng to">';
+        html += '<img src="<?= BASE_URL ?>/' + disp.evidence_image + '" class="img-thumbnail" style="max-height:160px; cursor:zoom-in;" title="Click to enlarge">';
         html += '</a>';
-        html += '<small class="text-muted d-block mt-1">Bấm vào ảnh để xem bản gốc độ phân giải cao.</small>';
+        html += '<small class="text-muted d-block mt-1">Click image to view full resolution.</small>';
     } else {
-        html += '<div class="text-muted small"><i class="fas fa-info-circle mr-1"></i> Không đính kèm ảnh biên bản.</div>';
+        html += '<div class="text-muted small"><i class="fas fa-info-circle mr-1"></i> No photo evidence attached.</div>';
     }
     html += '</div></div>';
 
     // Resolution Section
-    html += '<div class="card border-success">';
-    html += '<div class="card-header bg-success text-white font-weight-bold py-2">';
-    html += '<i class="fas fa-clipboard-check mr-1"></i> Kết Quả Thẩm Định &amp; Phương Án Giải Quyết Từ Kho';
+    html += '<div class="card border-primary">';
+    html += '<div class="card-header bg-primary text-white font-weight-bold py-2">';
+    html += '<i class="fas fa-clipboard-check mr-1"></i> Warehouse Assessment &amp; Resolution';
     html += '</div>';
     html += '<div class="card-body">';
     if (disp.status === 'pending') {
         html += '<div class="alert alert-warning mb-0">';
-        html += '<h6 class="font-weight-bold mb-1"><i class="fas fa-spinner fa-spin mr-1"></i> Kho Dong Khoi Store đang tiếp nhận đối soát biên bản xe tải</h6>';
-        html += '<p class="mb-0 small text-muted">Chúng tôi đang kiểm tra lại camera đóng gói tại kho và biên bản bàn giao có chữ ký tài xế. Kết quả xử lý (giao bù hoặc khấu trừ công nợ) sẽ được cập nhật ngay tại đây và gửi thông báo tới quý khách.</p>';
+        html += '<h6 class="font-weight-bold mb-1"><i class="fas fa-spinner fa-spin mr-1"></i> Dong Khoi Store Warehouse is verifying your dispatch receipt</h6>';
+        html += '<p class="mb-0 small text-muted">Our operations team is checking packing CCTV footage and the driver-signed delivery manifest. Resolution details (redelivery or credit deduction) will appear here and in your notifications.</p>';
         html += '</div>';
     } else if (disp.status === 'resolved_redeliver') {
         html += '<div class="alert alert-info mb-0">';
-        html += '<h6 class="font-weight-bold text-info mb-1"><i class="fas fa-truck mr-1"></i> Kho đã chốt lịch GIAO BÙ HÀNG</h6>';
-        html += '<p class="mb-1"><strong>Ngày dự kiến xe tải giao bù:</strong> <span class="badge badge-info">' + (disp.redelivery_date ? new Date(disp.redelivery_date).toLocaleDateString('vi-VN') : 'Sớm nhất') + '</span></p>';
-        html += '<p class="mb-0 small"><strong>Ghi chú từ quản lý kho:</strong> ' + (disp.resolution_note || 'Đã xếp hàng vào chuyến xe tiếp theo.') + '</p>';
+        html += '<h6 class="font-weight-bold text-info mb-1"><i class="fas fa-truck mr-1"></i> REDELIVERY SCHEDULED</h6>';
+        html += '<p class="mb-1"><strong>Scheduled Redelivery Date:</strong> <span class="badge badge-info">' + (disp.redelivery_date ? new Date(disp.redelivery_date).toLocaleDateString('en-GB') : 'Next Available Dispatch') + '</span></p>';
+        html += '<p class="mb-0 small"><strong>Warehouse Note:</strong> ' + (disp.resolution_note || 'Replacement items have been assigned to the next delivery fleet.') + '</p>';
         html += '</div>';
     } else if (disp.status === 'resolved_credit') {
         html += '<div class="alert alert-success mb-0">';
-        html += '<h6 class="font-weight-bold text-success mb-1"><i class="fas fa-check-circle mr-1"></i> Kho đã duyệt KHẤU TRỪ VÀO CÔNG NỢ KỲ NÀY</h6>';
-        html += '<p class="mb-1"><strong>Số tiền khấu trừ:</strong> <span class="badge badge-success font-weight-bold" style="font-size:14px;">-' + parseFloat(disp.deduction_amount || 0).toLocaleString('vi-VN') + ' ₫</span></p>';
-        html += '<p class="mb-0 small"><strong>Ghi chú:</strong> ' + (disp.resolution_note || 'Số tiền đã được trừ trực tiếp vào dư nợ kỳ đối soát Net-15/Net-30.') + '</p>';
+        html += '<h6 class="font-weight-bold text-success mb-1"><i class="fas fa-check-circle mr-1"></i> TRADE CREDIT DEDUCTION APPROVED</h6>';
+        html += '<p class="mb-1"><strong>Deducted Amount:</strong> <span class="badge badge-success font-weight-bold" style="font-size:14px;">-' + parseFloat(disp.deduction_amount || 0).toLocaleString('vi-VN') + ' ₫</span></p>';
+        html += '<p class="mb-0 small"><strong>Accounting Note:</strong> ' + (disp.resolution_note || 'Deducted directly from your active 30-Day Monthly Statement of Account.') + '</p>';
         html += '</div>';
     } else if (disp.status === 'rejected') {
         html += '<div class="alert alert-danger mb-0">';
-        html += '<h6 class="font-weight-bold text-danger mb-1"><i class="fas fa-times-circle mr-1"></i> Yêu cầu không được phê duyệt</h6>';
-        html += '<p class="mb-0 small"><strong>Lý do từ kho:</strong> ' + (disp.resolution_note || 'Số lượng đã xuất đủ theo camera niêm phong của kho.') + '</p>';
+        html += '<h6 class="font-weight-bold text-danger mb-1"><i class="fas fa-times-circle mr-1"></i> Claim Not Approved</h6>';
+        html += '<p class="mb-0 small"><strong>Warehouse Note:</strong> ' + (disp.resolution_note || 'Full case count verified via warehouse seal inspection.') + '</p>';
         html += '</div>';
     }
     html += '</div></div>';

@@ -12,7 +12,7 @@ SET @preparedStatement = (SELECT IF(
       AND COLUMN_NAME = 'credit_limit'
   ) > 0,
   'SELECT 1',
-  'ALTER TABLE users ADD COLUMN credit_limit DECIMAL(12,2) NOT NULL DEFAULT 20000000.00 AFTER institution_name,
+  'ALTER TABLE users ADD COLUMN credit_limit DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER institution_name,
    ADD COLUMN current_debt DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER credit_limit,
    ADD COLUMN security_deposit DECIMAL(12,2) NOT NULL DEFAULT 0.00 AFTER current_debt;'
 ));

@@ -58,20 +58,43 @@ if ($dbOrderId && $resultCode === 0) {
         if ($res && $res->num_rows > 0) {
             $order = $res->fetch_assoc();
             if ($order['payment_status'] !== 'paid') {
-                // Update order to paid
-                $updateStmt = $conn->prepare("UPDATE orders SET payment_status = 'paid', payment_method = 'momo', status = 'processing' WHERE id = ?");
-                if ($updateStmt) {
-                    $updateStmt->bind_param("i", $dbOrderId);
-                    $updateStmt->execute();
-                }
+                $userId = (int)($order['user_id'] ?? 0);
+                $isPartialDeposit = (($order['payment_mode'] ?? '') === 'partial_deposit' && (float)$order['deposit_amount'] > 0);
 
-                // Log in order_logs
-                $userId = $order['user_id'] ?? 0;
-                $logNote = "MoMo IPN Webhook confirmed payment. Trans ID: " . $transId . " (" . $payType . "). Amount: " . format_vnd($amount);
-                $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, 'pending', 'processing', 'unpaid', 'paid', ?, NOW())");
-                if ($logStmt) {
-                    $logStmt->bind_param("iis", $dbOrderId, $userId, $logNote);
-                    $logStmt->execute();
+                if ($isPartialDeposit) {
+                    if ($order['status'] === 'pending') {
+                        $updateStmt = $conn->prepare("UPDATE orders SET payment_method = 'momo', status = 'processing' WHERE id = ? AND status = 'pending'");
+                        if ($updateStmt) {
+                            $updateStmt->bind_param("i", $dbOrderId);
+                            $updateStmt->execute();
+                            if ($updateStmt->affected_rows > 0) {
+                                require_once ROOT_PATH . '/app/services/CreditManagementService.php';
+                                $creditSvc = new CreditManagementService($conn);
+                                $deferredDebt = max(0.0, (float)$order['total_amount'] - (float)$order['deposit_amount']);
+                                $creditSvc->recordDebt($userId, $deferredDebt);
+
+                                $logNote = "MoMo IPN confirmed Security Deposit (" . format_vnd($amount) . "). Deferred " . format_vnd($deferredDebt) . " to SOA. Trans ID: " . $transId;
+                                $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, 'pending', 'processing', 'unpaid', 'unpaid', ?, NOW())");
+                                if ($logStmt) {
+                                    $logStmt->bind_param("iis", $dbOrderId, $userId, $logNote);
+                                    $logStmt->execute();
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    $updateStmt = $conn->prepare("UPDATE orders SET payment_status = 'paid', payment_method = 'momo', status = 'processing' WHERE id = ?");
+                    if ($updateStmt) {
+                        $updateStmt->bind_param("i", $dbOrderId);
+                        $updateStmt->execute();
+                    }
+
+                    $logNote = "MoMo IPN Webhook confirmed payment. Trans ID: " . $transId . " (" . $payType . "). Amount: " . format_vnd($amount);
+                    $logStmt = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at) VALUES (?, ?, 'pending', 'processing', 'unpaid', 'paid', ?, NOW())");
+                    if ($logStmt) {
+                        $logStmt->bind_param("iis", $dbOrderId, $userId, $logNote);
+                        $logStmt->execute();
+                    }
                 }
             }
         }

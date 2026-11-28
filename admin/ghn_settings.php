@@ -60,6 +60,33 @@ if (!$shop) {
     $res2 = $conn->query("SELECT * FROM ghn_shops WHERE is_default=1 LIMIT 1");
     if ($res2 && $res2->num_rows > 0) { $shop = $res2->fetch_assoc(); }
 }
+
+// Fetch recent orders with genuine GHN tracking codes (exclude internal TRUCK-/FLEET- codes) for Webhook Simulator
+$ghnOrders = [];
+$goRes = $conn->query("
+    SELECT o.id, o.tracking_code, o.status, o.payment_method, o.total_amount, u.username
+    FROM orders o
+    LEFT JOIN users u ON u.id = o.user_id
+    WHERE o.tracking_code IS NOT NULL AND o.tracking_code != ''
+      AND o.tracking_code NOT LIKE 'TRUCK-%'
+      AND o.tracking_code NOT LIKE 'FLEET-%'
+      AND o.tracking_code NOT LIKE 'DKF-%'
+    ORDER BY o.id DESC
+    LIMIT 20
+");
+if ($goRes) {
+    while ($gr = $goRes->fetch_assoc()) { $ghnOrders[] = $gr; }
+}
+
+// Read last 8 lines of ghn_webhook.log for live visibility
+$recentWebhookLogs = [];
+$logFile = ROOT_PATH . '/ghn_webhook.log';
+if (file_exists($logFile)) {
+    $allLines = @file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if ($allLines) {
+        $recentWebhookLogs = array_slice($allLines, -8);
+    }
+}
 ?>
 
 <style>
@@ -211,20 +238,121 @@ if (!$shop) {
     </div>
 
     <div class="col-lg-4">
-        
         <?php if ($shop): ?>
-        <div class="card border-info shadow-sm">
+        <div class="card border-info shadow-sm mb-4">
             <div class="card-body text-center py-3">
-                <a href="<?= BASE_URL ?>/admin/orders.php?status=processing" class="btn btn-outline-info btn-sm btn-block">
+                <a href="<?= BASE_URL ?>/admin/orders.php?status=processing" class="btn btn-outline-info btn-sm btn-block font-weight-bold">
                     <i class="fas fa-paper-plane mr-1"></i> View Orders to Push to GHN
                 </a>
             </div>
         </div>
         <?php endif; ?>
+
+        <!-- GHN Shipper Webhook Simulator (Staging Demo Tool) -->
+        <div class="card border-0 shadow-sm mb-4" style="border-radius: 12px; overflow: hidden;">
+            <div class="card-header bg-primary text-white py-3">
+                <h6 class="mb-0 font-weight-bold text-white"><i class="fas fa-satellite-dish mr-2"></i> GHN Shipper Webhook Simulator</h6>
+                <small style="opacity:.85;">Simulate GHN shipper events &rarr; <code>public/ghn_webhook.php</code></small>
+            </div>
+            <div class="card-body p-3">
+                <div class="form-group mb-2">
+                    <label class="small font-weight-bold mb-1">Select GHN Tracking Code</label>
+                    <select id="sim_order_select" class="form-control form-control-sm" onchange="syncSimCode(this.value)">
+                        <option value="">-- Choose active GHN order --</option>
+                        <?php foreach ($ghnOrders as $go): ?>
+                            <option value="<?= htmlspecialchars($go['tracking_code']) ?>" data-cod="<?= $go['payment_method'] === 'cod' ? (int)$go['total_amount'] : 0 ?>">
+                                #<?= $go['id'] ?> &bull; <?= htmlspecialchars($go['tracking_code']) ?> (<?= ucfirst($go['status']) ?>)
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group mb-2">
+                    <label class="small font-weight-bold mb-1">Or Enter OrderCode Manually</label>
+                    <input type="text" id="sim_order_code" class="form-control form-control-sm" placeholder="e.g. L4ABC123">
+                </div>
+                <div class="form-group mb-3">
+                    <label class="small font-weight-bold mb-1">GHN Warehouse / Sorting Hub</label>
+                    <input type="text" id="sim_warehouse" class="form-control form-control-sm" value="GHN Can Tho Hub - Ninh Kieu">
+                </div>
+
+                <div class="small font-weight-bold text-muted mb-2">Trigger Shipper Status Event:</div>
+                <div class="d-flex flex-wrap mb-3" style="gap: 6px;">
+                    <button type="button" class="btn btn-xs btn-outline-warning text-dark font-weight-bold" onclick="fireGhnWebhook('picking')">1. Picking</button>
+                    <button type="button" class="btn btn-xs btn-outline-info font-weight-bold" onclick="fireGhnWebhook('picked')">2. Picked</button>
+                    <button type="button" class="btn btn-xs btn-primary font-weight-bold" onclick="fireGhnWebhook('delivering')">3. Delivering (+Mail)</button>
+                    <button type="button" class="btn btn-xs btn-success font-weight-bold" onclick="fireGhnWebhook('delivered')">4. Delivered (+COD Paid)</button>
+                    <button type="button" class="btn btn-xs btn-outline-danger font-weight-bold" onclick="fireGhnWebhook('delivery_fail')">5. Delivery Fail</button>
+                </div>
+
+                <div id="sim_result" class="small"></div>
+
+                <?php if (!empty($recentWebhookLogs)): ?>
+                <hr class="my-2">
+                <div class="small font-weight-bold text-muted mb-1"><i class="fas fa-history mr-1"></i> Recent Webhook Logs</div>
+                <div class="bg-light border rounded p-2" style="max-height: 150px; overflow-y: auto; font-family: monospace; font-size: 11px; line-height: 1.4;">
+                    <?php foreach (array_reverse($recentWebhookLogs) as $l): ?>
+                        <div class="mb-1 text-dark"><?= htmlspecialchars($l) ?></div>
+                    <?php endforeach; ?>
+                </div>
+                <?php endif; ?>
+            </div>
+        </div>
     </div>
 </div>
 
 <script>
+function syncSimCode(val) {
+    if (val) {
+        document.getElementById('sim_order_code').value = val;
+    }
+}
+
+function fireGhnWebhook(status) {
+    var code = (document.getElementById('sim_order_code').value || '').trim();
+    var wh   = (document.getElementById('sim_warehouse').value || 'GHN Can Tho Hub - Ninh Kieu').trim();
+    var resBox = document.getElementById('sim_result');
+
+    if (!code) {
+        resBox.innerHTML = '<div class="alert alert-warning py-1 px-2 mb-0">Please select or enter a GHN OrderCode first.</div>';
+        return;
+    }
+
+    var sel = document.getElementById('sim_order_select');
+    var codAmt = 0;
+    if (sel && sel.selectedIndex > 0) {
+        codAmt = parseInt(sel.options[sel.selectedIndex].getAttribute('data-cod') || '0', 10);
+    }
+
+    var payload = {
+        OrderCode: code,
+        Status: status,
+        Warehouse: wh,
+        Reason: (status === 'delivery_fail') ? 'Recipient unreachable at delivery window' : '',
+        CODAmount: codAmt,
+        Time: new Date().toISOString()
+    };
+
+    resBox.innerHTML = '<div class="text-muted"><i class="fas fa-spinner fa-spin mr-1"></i> Sending POST JSON to <code>ghn_webhook.php</code>...</div>';
+
+    fetch('<?= BASE_URL ?>/public/ghn_webhook.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    })
+    .then(function(r) { return r.json().then(function(j) { return { ok: r.ok, code: r.status, body: j }; }); })
+    .then(function(out) {
+        if (out.ok && out.body && out.body.success) {
+            resBox.innerHTML = '<div class="alert alert-success py-2 px-2 mb-0"><i class="fas fa-check-circle mr-1"></i> <strong>HTTP 200 OK!</strong> Fired <code>' + status + '</code> for <strong>' + code + '</strong>. Reloading logs...</div>';
+            setTimeout(function() { location.reload(); }, 900);
+        } else {
+            resBox.innerHTML = '<div class="alert alert-danger py-2 px-2 mb-0">HTTP ' + out.code + ': ' + JSON.stringify(out.body) + '</div>';
+        }
+    })
+    .catch(function(err) {
+        resBox.innerHTML = '<div class="alert alert-danger py-2 px-2 mb-0">Network error: ' + err.message + '</div>';
+    });
+}
+
 function togglePwd(inputId, btn) {
     var inp  = document.getElementById(inputId);
     var icon = btn.querySelector('i');

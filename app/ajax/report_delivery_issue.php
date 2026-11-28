@@ -23,7 +23,7 @@ $details    = trim($_POST['details'] ?? '');
 $user_id    = intval($_SESSION['user_id']);
 
 if (!$order_id || empty($details)) {
-    echo json_encode(['status' => 'error', 'message' => 'Vui lòng cung cấp mã đơn hàng và mô tả chi tiết sản phẩm thiếu hoặc sự cố.']);
+    echo json_encode(['status' => 'error', 'message' => 'Please provide the order ID and detailed description of the missing items or delivery issue.']);
     exit;
 }
 
@@ -41,7 +41,7 @@ $order = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
 if (!$order) {
-    echo json_encode(['status' => 'error', 'message' => 'Không tìm thấy đơn hàng.']);
+    echo json_encode(['status' => 'error', 'message' => 'Order not found.']);
     exit;
 }
 
@@ -54,14 +54,14 @@ if (isset($_FILES['evidence_image']) && $_FILES['evidence_image']['error'] === U
 
     // Check size <= 8MB
     if ($fileSize > 8 * 1024 * 1024) {
-        echo json_encode(['status' => 'error', 'message' => 'Ảnh bằng chứng không được vượt quá 8MB.']);
+        echo json_encode(['status' => 'error', 'message' => 'Evidence photo must not exceed 8MB.']);
         exit;
     }
 
     $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
     $allowedExts = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
     if (!in_array($ext, $allowedExts)) {
-        echo json_encode(['status' => 'error', 'message' => 'Định dạng ảnh không hợp lệ. Vui lòng chọn ảnh JPG, PNG hoặc WEBP.']);
+        echo json_encode(['status' => 'error', 'message' => 'Invalid image format. Please upload JPG, PNG, or WEBP.']);
         exit;
     }
 
@@ -78,22 +78,22 @@ if (isset($_FILES['evidence_image']) && $_FILES['evidence_image']['error'] === U
     }
 }
 
-// Bắt buộc ảnh nếu là hàng hư hỏng/móp méo
+// Photo evidence required if damaged goods
 if ($issue_type === 'damaged_goods' && empty($evidence_path)) {
     echo json_encode([
         'status' => 'error', 
-        'message' => 'Đối với sự cố hàng hóa hư hỏng hoặc móp méo, bắt buộc phải đính kèm ảnh chụp hiện trạng để kho thẩm định.'
+        'message' => 'For damaged or dented goods, attaching a photo of the condition is required for warehouse verification.'
     ]);
     exit;
 }
 
 $type_labels = [
-    'missing_items' => 'Thiếu sản phẩm / Thiếu số lượng thùng/kiện',
-    'damaged_goods' => 'Hàng hóa bị móp méo / Hư hại bao bì',
-    'wrong_items'   => 'Giao sai sản phẩm / Sai quy cách',
-    'other'         => 'Sự cố giao nhận khác'
+    'missing_items' => 'Missing items / Case shortage',
+    'damaged_goods' => 'Damaged or dented packaging',
+    'wrong_items'   => 'Wrong items / Packaging specification',
+    'other'         => 'Other delivery issue'
 ];
-$issue_label = $type_labels[$issue_type] ?? 'Sự cố bàn giao hàng';
+$issue_label = $type_labels[$issue_type] ?? 'Delivery handover issue';
 
 // 2. Insert record into `order_disputes`
 $order_user_id = intval($order['user_id']);
@@ -119,15 +119,15 @@ $conn->query("CREATE TABLE IF NOT EXISTS messages (
     INDEX idx_receiver (receiver_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
-$subject = "[Phiếu khiếu nại #DISP-" . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . "] Đơn #" . str_pad($order_id, 5, '0', STR_PAD_LEFT) . " - " . $issue_label;
-$message_body = "Khách hàng gửi phiếu khiếu nại giao nhận:\n\n"
-              . "- Mã phiếu: #DISP-" . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . "\n"
-              . "- Mã đơn hàng: #" . $order_id . "\n"
-              . "- Loại sự cố: " . $issue_label . "\n"
-              . "- Thời gian báo cáo: " . date('Y-m-d H:i:s') . "\n"
-              . "- Có ảnh bằng chứng: " . ($evidence_path ? "ĐÃ CÓ (Kiểm tra trong Quản lý khiếu nại)" : "Chưa có") . "\n"
-              . "- Chi tiết phản hồi:\n" . $details . "\n\n"
-              . "Vui lòng vào trang Admin -> Delivery Disputes để xem ảnh biên bản và giải quyết (Giao bù hoặc Trừ công nợ).";
+$subject = "[Dispute Ticket #DISP-" . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . "] Order #" . str_pad($order_id, 5, '0', STR_PAD_LEFT) . " - " . $issue_label;
+$message_body = "Customer submitted a delivery dispute ticket:\n\n"
+              . "- Ticket ID: #DISP-" . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . "\n"
+              . "- Order ID: #" . $order_id . "\n"
+              . "- Issue Type: " . $issue_label . "\n"
+              . "- Reported At: " . date('Y-m-d H:i:s') . "\n"
+              . "- Photo Evidence: " . ($evidence_path ? "ATTACHED (Review in Delivery Disputes)" : "None") . "\n"
+              . "- Details:\n" . $details . "\n\n"
+              . "Please navigate to Admin -> Delivery Disputes to review the delivery slip photo and resolve (Redelivery or Credit Deduction).";
 
 $msg_stmt = $conn->prepare("INSERT INTO messages (sender_id, receiver_id, subject, body, created_at) VALUES (?, 1, ?, ?, NOW())");
 $msg_stmt->bind_param("iss", $user_id, $subject, $message_body);
@@ -135,9 +135,9 @@ $msg_stmt->execute();
 $msg_stmt->close();
 
 // 4. Insert into order_logs
-$log_note = "[KHIẾU NẠI GIAO NHẬN #DISP-$dispute_id]: $issue_label | " . mb_substr($details, 0, 120);
+$log_note = "[DELIVERY DISPUTE #DISP-$dispute_id]: $issue_label | " . mb_substr($details, 0, 120);
 if ($evidence_path) {
-    $log_note .= " | [Có ảnh chứng từ]";
+    $log_note .= " | [Evidence Attached]";
 }
 $log_stmt = $conn->prepare(
     "INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note, created_at)
@@ -152,5 +152,5 @@ echo json_encode([
     'status' => 'success',
     'dispute_id' => $dispute_id,
     'has_evidence' => !empty($evidence_path),
-    'message' => 'Phiếu khiếu nại #DISP-' . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . ' đã được gửi thành công! Bộ phận điều phối kho Dong Khoi Store đang tiếp nhận và sẽ giải quyết (giao bù / trừ công nợ) cho bạn.'
+    'message' => 'Dispute Ticket #DISP-' . str_pad($dispute_id, 4, '0', STR_PAD_LEFT) . ' has been submitted! Dong Khoi Store Warehouse Operations will review and resolve it (redelivery or credit deduction) shortly.'
 ]);

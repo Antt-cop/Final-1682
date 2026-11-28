@@ -21,7 +21,7 @@ if ($keep_login && $retained_user_id) {
     $_SESSION['user_name'] = $retained_user_name;
     $_SESSION['user_role'] = $retained_user_role;
     $_SESSION['role'] = $retained_role;
-    $_SESSION['flash_success'] = "Session website (giỏ hàng, dữ liệu tạm) đã được làm mới thành công! Lịch sử tin nhắn/chat trong hệ thống vẫn được giữ nguyên vẹn.";
+    $_SESSION['flash_success'] = "Website session (cart & temporary cache) refreshed successfully! Your chat and message history remain intact.";
 } else {
     if (ini_get("session.use_cookies")) {
         $params = session_get_cookie_params();
@@ -32,7 +32,7 @@ if ($keep_login && $retained_user_id) {
     }
     session_destroy();
     session_start();
-    $_SESSION['flash_success'] = "Session website đã được làm mới hoàn toàn! Lịch sử tin nhắn/chat trong cơ sở dữ liệu vẫn được bảo lưu 100%.";
+    $_SESSION['flash_success'] = "Full website session reset completed! Database chat and message history remain 100% preserved.";
 }
 
 $redirect = !empty($_GET['redirect']) ? $_GET['redirect'] : (BASE_URL . '/index.php');

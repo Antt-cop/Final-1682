@@ -62,8 +62,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $mail->addAddress($test_email);
 
                 $mail->isHTML((bool)$db_settings['smtp_html_format']);
-                $mail->Subject = 'Test Email from Freshshop SMTP Settings';
-                $mail->Body    = '<b>Success!</b> Your SMTP configuration is working correctly.';
+                $mail->Subject = 'Test Email from Dong Khoi Store SMTP Settings';
+                $mail->Body    = '<b>Success!</b> Your Dong Khoi Store SMTP configuration is working correctly.';
                 $mail->AltBody = 'Success! Your SMTP configuration is working correctly.';
 
                 $mail->send();

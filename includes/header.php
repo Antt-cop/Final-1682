@@ -9,18 +9,26 @@ if (!isset($page_name)) {
     $page_name = '';
 }
 
-// Redirect rejected users
-if (isset($_SESSION['user_id']) && isset($_SESSION['status']) && $_SESSION['status'] === 'rejected') {
-    $current_file = basename($_SERVER['PHP_SELF']);
-    $allowed_files = ['logout.php', 'login.php'];
-    if (!in_array($current_file, $allowed_files)) {
-        header('Location: ' . BASE_URL . '/public/login.php?rejected=1');
-        exit;
-    }
-}
-
 // db already loaded via bootstrap.php
 $header_conn = getDbConnection();
+
+// Sync live user role & status from DB and block suspended/pending/rejected accounts immediately
+if (isset($_SESSION['user_id'])) {
+    $uid_chk = (int)$_SESSION['user_id'];
+    $u_sync_res = $header_conn->query("SELECT role, status FROM users WHERE id = $uid_chk LIMIT 1");
+    if ($u_sync_res && $u_sync_row = $u_sync_res->fetch_assoc()) {
+        $_SESSION['role']   = $u_sync_row['role'];
+        $_SESSION['status'] = $u_sync_row['status'];
+    }
+    if (($_SESSION['role'] ?? '') !== 'admin' && in_array($_SESSION['status'] ?? '', ['rejected', 'banned', 'inactive', 'pending'], true)) {
+        $current_file = basename($_SERVER['PHP_SELF']);
+        $allowed_files = ['logout.php', 'login.php'];
+        if (!in_array($current_file, $allowed_files, true)) {
+            header('Location: ' . BASE_URL . '/public/login.php?blocked=1');
+            exit;
+        }
+    }
+}
 
 $header_cart_items = [];
 $header_sub_total = 0;
@@ -34,7 +42,7 @@ if (!empty($_SESSION['cart'])) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="<?= get_current_lang() ?>">
 
 <head>
     <meta charset="utf-8">
@@ -74,9 +82,11 @@ if (!empty($_SESSION['cart'])) {
 
     <script>
         window.BASE_URL = '<?= BASE_URL ?>';
+        window.DK_LANG = '<?= get_current_lang() ?>';
         window.isLoggedIn = <?= (isset($_SESSION['user_id']) || isset($_SESSION['user_name'])) ? 'true' : 'false' ?>;
         var isLoggedIn = window.isLoggedIn;
     </script>
+    <script src="<?= BASE_URL ?>/assets/js/i18n.js?v=<?= file_exists(ROOT_PATH . '/assets/js/i18n.js') ? filemtime(ROOT_PATH . '/assets/js/i18n.js') : time() ?>" defer></script>
 </head>
 <body>
     <!-- Start Main Top -->
@@ -98,12 +108,22 @@ if (!empty($_SESSION['cart'])) {
                             <li><a href="<?= BASE_URL ?>/public/contact-us.php"><i class="fas fa-question-circle"></i> Help & Support</a></li>
                             <li><a href="<?= BASE_URL ?>/public/wishlist.php"><i class="fas fa-heart" style="color: #ff4d4f;"></i> Wishlist</a></li>
                             <?php if (isset($_SESSION['user_name'])): ?>
-                                <li><a href="<?= BASE_URL ?>/public/my-account.php"><i class="fa fa-user-circle"></i> <?=htmlspecialchars($_SESSION['user_name'])?></a></li>
+                                <li>
+                                    <a href="<?= BASE_URL ?>/public/my-account.php">
+                                        <i class="fa fa-user-circle"></i> <?= htmlspecialchars($_SESSION['user_name']) ?>
+                                        <?php if (($_SESSION['role'] ?? '') === 'distributor'): ?>
+                                            <span class="badge badge-warning text-dark ml-1" style="font-size: 10px; vertical-align: middle;">DISTRIBUTOR</span>
+                                        <?php elseif (($_SESSION['role'] ?? '') === 'buyer_canteen'): ?>
+                                            <span class="badge badge-light ml-1" style="font-size: 10px; color: #0b74e5; vertical-align: middle;">RETAIL</span>
+                                        <?php endif; ?>
+                                    </a>
+                                </li>
                                 <li><a href="<?= BASE_URL ?>/app/handlers/logout.php"><i class="fa fa-sign-out-alt"></i> Logout</a></li>
                             <?php else: ?>
                                 <li><a href="<?= BASE_URL ?>/public/register.php"><i class="fa fa-user-plus"></i> Register</a></li>
                                 <li><a href="<?= BASE_URL ?>/public/login.php"><i class="fa fa-sign-in-alt"></i> Login</a></li>
                             <?php endif; ?>
+                            <li style="border:none;padding-right:0;"><?= render_lang_switcher('storefront') ?></li>
                         </ul>
                     </div>
                 </div>

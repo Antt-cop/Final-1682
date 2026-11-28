@@ -70,7 +70,7 @@ include INCLUDES_PATH . '/header.php';
                         <p>CanteenB2B - The leading reliable wholesale distribution platform for packaged food. Committing to the best quality and wholesale prices for canteens, grocery stores, and schools.</p>
                         <ul>
                             <li>
-                                <p><i class="fas fa-map-marker-alt"></i>Address: 123 CanteenB2B Street <br>District 1, HCMC<br> Vietnam </p>
+                                <p><i class="fas fa-map-marker-alt"></i>Address: 123 Nguyen Van Cu Street <br>Ninh Kieu District, Can Tho City<br> Vietnam </p>
                             </li>
                             <li>
                                 <p><i class="fas fa-phone-square"></i>Phone: <a href="tel:19008888">1900 8888</a></p>

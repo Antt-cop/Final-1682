@@ -32,8 +32,8 @@ $resolved_cart = resolve_cart_items($_SESSION['cart'], $conn);
 if (!empty($resolved_cart['has_stock_error'])) {
     $err_details = !empty($resolved_cart['stock_error_messages']) 
         ? implode(' ', $resolved_cart['stock_error_messages']) 
-        : 'Một hoặc nhiều sản phẩm trong giỏ hàng đã vượt quá số lượng tồn kho khả dụng.';
-    $_SESSION['error'] = 'Không thể thanh toán: ' . $err_details . ' Vui lòng điều chỉnh lại giỏ hàng.';
+        : 'One or more items in your cart exceed available warehouse stock.';
+    $_SESSION['error'] = 'Cannot proceed to checkout: ' . $err_details . ' Please adjust your cart quantities.';
     header("Location: " . BASE_URL . "/public/cart.php");
     exit;
 }
@@ -55,30 +55,39 @@ $ward_name = trim($_POST['ward_name'] ?? '');
 $to_district_id = intval($_POST['to_district_id'] ?? 0);
 $to_ward_code = trim($_POST['to_ward_code'] ?? '');
 $shipping_fee = floatval($_POST['shipping_fee'] ?? 0);
-$payment_method = $_POST['paymentMethod'] ?? 'cod';
+$raw_payment_method = $_POST['paymentMethod'] ?? 'cod';
 $fulfillment_mode = $_POST['fulfillment_mode'] ?? 'standard';
-$batch_id = !empty($_POST['batch_id']) ? intval($_POST['batch_id']) : null;
-$user_id = $_SESSION['user_id'];
+$posted_batch_id = !empty($_POST['batch_id']) ? intval($_POST['batch_id']) : null;
+$user_id = (int)$_SESSION['user_id'];
 
 // Strict validation of address and recipient fields
 if (empty($address) || empty($province_name) || empty($district_name) || empty($ward_name)) {
-    $_SESSION['error'] = 'Vui lòng cung cấp đầy đủ thông tin địa chỉ giao hàng.';
+    $_SESSION['error'] = 'Please provide complete delivery address details.';
     header("Location: " . BASE_URL . "/public/checkout.php");
     exit;
 }
 
-// B2B Fulfillment Mode routing
+// B2B Fulfillment Mode routing & strict server-side batch verification
 $order_type = 'standard';
 $is_urgent = 0;
 $payment_mode = 'immediate';
 $deposit_amount = 0.00;
 $order_status = 'pending';
+$batch_id = null; // Default NULL unless batch_consolidation is explicitly selected and valid
 
 $creditService = new CreditManagementService($conn);
+$standingService = new StandingAgreementService($conn);
 
 if ($fulfillment_mode === 'batch_consolidation') {
+    $validBatch = $standingService->getNextConsolidationBatch($user_id);
+    if (!$validBatch || ($posted_batch_id && (int)$validBatch['id'] !== $posted_batch_id)) {
+        $_SESSION['error'] = 'The selected consolidation batch has passed its cut-off deadline or is no longer available. Please choose another delivery option.';
+        header("Location: " . BASE_URL . "/public/checkout.php");
+        exit;
+    }
+    $batch_id = (int)$validBatch['id'];
     $order_type = 'standing_release';
-    $shipping_fee = 0.00; // Free delivery for scheduled releases
+    $shipping_fee = 0.00; // Free delivery for scheduled fleet releases
 } elseif ($fulfillment_mode === 'urgent_ad_hoc') {
     $order_type = 'urgent_ad_hoc';
     $is_urgent = 1;
@@ -87,6 +96,18 @@ if ($fulfillment_mode === 'batch_consolidation') {
 // Add shipping fee to grand total
 $grand_total += $shipping_fee;
 
+// Map split-credit deposit payment options
+$is_split_deposit_request = false;
+if ($raw_payment_method === 'b2b_deposit_momo') {
+    $payment_method = 'momo';
+    $is_split_deposit_request = true;
+} elseif ($raw_payment_method === 'b2b_deposit_vnpay') {
+    $payment_method = 'vnpay';
+    $is_split_deposit_request = true;
+} else {
+    $payment_method = $raw_payment_method;
+}
+
 // Handle Trade Credit Evaluation
 if ($payment_method === 'b2b_credit') {
     $creditEval = $creditService->evaluateOrderCredit($user_id, $grand_total);
@@ -94,13 +115,13 @@ if ($payment_method === 'b2b_credit') {
         $payment_mode = 'deferred_to_cycle';
         $order_status = 'processing'; // Direct to warehouse fulfillment
     } else {
-        $_SESSION['error'] = $creditEval['message'] . ' Please select MoMo or VNPAY to pay the required security down-payment.';
+        $_SESSION['error'] = $creditEval['message'] . ' Please select the B2B Split Credit + Security Deposit option (MoMo or VNPAY).';
         header("Location: " . BASE_URL . "/public/checkout.php");
         exit;
     }
-} elseif ($is_urgent && in_array($payment_method, ['momo', 'vnpay'])) {
+} elseif (($is_split_deposit_request || $is_urgent) && in_array($payment_method, ['momo', 'vnpay'], true)) {
     $creditEval = $creditService->evaluateOrderCredit($user_id, $grand_total);
-    if ($creditEval['status'] === 'DEPOSIT_REQUIRED') {
+    if ($creditEval['status'] === 'DEPOSIT_REQUIRED' && ($is_split_deposit_request || $creditEval['available_credit'] > 0)) {
         $payment_mode = 'partial_deposit';
         $deposit_amount = $creditEval['required_deposit'];
     }
@@ -137,16 +158,16 @@ try {
         $stmt_lock->close();
 
         if (!$db_prod) {
-            throw new Exception("Sản phẩm ID #$p_id không tồn tại trong hệ thống.");
+            throw new Exception("Product ID #$p_id does not exist in the system.");
         }
         if ($db_prod['status'] !== 'active' || $db_prod['approval_status'] !== 'approved') {
-            throw new Exception("Sản phẩm '{$db_prod['name']}' hiện đã ngừng kinh doanh.");
+            throw new Exception("Product '{$db_prod['name']}' is currently discontinued or unavailable.");
         }
         if (!isset($db_prod['storage_type']) || $db_prod['storage_type'] !== 'non_storable') {
             $cur_stock = max(0, intval($db_prod['stock_quantity']));
             if ($cur_stock < $total_base_needed) {
-                $u_name = $db_prod['unit_type'] ?? 'đơn vị';
-                throw new Exception("Sản phẩm '{$db_prod['name']}' không đủ tồn kho (Yêu cầu {$total_base_needed} {$u_name}, kho hiện chỉ còn {$cur_stock} {$u_name}).");
+                $u_name = $db_prod['unit_type'] ?? 'units';
+                throw new Exception("Insufficient stock for '{$db_prod['name']}' (Requested {$total_base_needed} {$u_name}, only {$cur_stock} {$u_name} remaining in warehouse).");
             }
         }
     }
@@ -192,7 +213,7 @@ try {
         $stmt_stock->execute();
 
         if ($stmt_stock->affected_rows <= 0 && (!isset($item['storage_type']) || $item['storage_type'] !== 'non_storable')) {
-            throw new Exception("Không thể cập nhật trừ kho cho sản phẩm '{$item['name']}'. Vui lòng thử lại.");
+            throw new Exception("Could not deduct warehouse stock for '{$item['name']}'. Please try again.");
         }
     }
 

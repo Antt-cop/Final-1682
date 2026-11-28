@@ -17,7 +17,7 @@ $stmt->close();
 $conn->close();
 
 $page_name = 'my-account-edit';
-$page_title = 'Edit Account - Freshshop';
+$page_title = 'Security Settings - Dong Khoi Store';
 include INCLUDES_PATH . '/header.php';
 ?>
 

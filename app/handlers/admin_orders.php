@@ -89,8 +89,8 @@ if ($action === 'update_status') {
     try {
         $conn->begin_transaction();
 
-        // Fetch old status
-        $res = $conn->query("SELECT status, payment_status FROM orders WHERE id = $order_id");
+        // Fetch old status & credit details
+        $res = $conn->query("SELECT user_id, status, payment_status, payment_mode, total_amount, deposit_amount FROM orders WHERE id = $order_id");
         if (!$res || $res->num_rows === 0) {
             throw new Exception("Order #$order_id not found");
         }
@@ -118,13 +118,27 @@ if ($action === 'update_status') {
             $stmt->bind_param("iisssss", $order_id, $current_user_id, $old_status, $new_status, $old_payment_status, $old_payment_status, $note);
             $stmt->execute();
 
-            // Restore stock if cancelled or returned in base units
+            // Restore stock & release B2B trade debt if cancelled or returned
             if (in_array($new_status, ['cancelled', 'returned']) && !in_array($old_status, ['cancelled', 'returned'])) {
                 $items_res = $conn->query("SELECT product_id, quantity, unit_ratio FROM order_items WHERE order_id = $order_id");
                 while ($item = $items_res->fetch_assoc()) {
                     $pid = $item['product_id'];
                     $restore_units = intval($item['quantity']) * max(1, intval($item['unit_ratio'] ?? 1));
                     $conn->query("UPDATE products SET stock_quantity = stock_quantity + $restore_units WHERE id = $pid");
+                }
+
+                if ($old_payment_status === 'unpaid') {
+                    $debt_to_release = 0.0;
+                    if (($order['payment_mode'] ?? '') === 'deferred_to_cycle') {
+                        $debt_to_release = (float)$order['total_amount'];
+                    } elseif (($order['payment_mode'] ?? '') === 'partial_deposit' && $old_status !== 'pending') {
+                        $debt_to_release = max(0.0, (float)$order['total_amount'] - (float)$order['deposit_amount']);
+                    }
+                    if ($debt_to_release > 0 && !empty($order['user_id'])) {
+                        require_once ROOT_PATH . '/app/services/CreditManagementService.php';
+                        $creditSvc = new CreditManagementService($conn);
+                        $creditSvc->releaseDebt((int)$order['user_id'], $debt_to_release);
+                    }
                 }
             }
 
@@ -248,11 +262,11 @@ if ($action === 'push_ghn') {
     $to_district_id = intval($_POST['to_district_id'] ?? $order['to_district_id'] ?? 0);
     $to_ward_code   = trim(strval($_POST['to_ward_code'] ?? $order['to_ward_code'] ?? ''));
 
-    // Safe fallback to Tan Phu District (1456), Ward Phu Thanh (21503) if not provided
+    // Safe fallback to Ninh Kieu District (1572), Can Tho City if not provided
     if (empty($to_district_id) || empty($to_ward_code)) {
-        $to_district_id = 1456;
-        $to_ward_code   = '21503';
-        $conn->query("UPDATE orders SET to_district_id = 1456, to_ward_code = '21503' WHERE id = $order_id");
+        $to_district_id = 1572;
+        $to_ward_code   = '550101';
+        $conn->query("UPDATE orders SET to_district_id = 1572, to_ward_code = '550101' WHERE id = $order_id");
     }
 
     $to_name = !empty($order['customer_name']) ? trim($order['customer_name']) : 'Valued Customer';
@@ -260,7 +274,7 @@ if ($action === 'push_ghn') {
                 ? trim($order['customer_phone']) : '0917379031';
     $return_phone = (!empty($admin_info['contact_phone']) && preg_match('/^[0-9]{9,12}$/', $admin_info['contact_phone']))
                 ? trim($admin_info['contact_phone']) : '0917379031';
-    $to_address = !empty($order['shipping_address']) ? trim($order['shipping_address']) : '3 Hoang Sa Street, Tan Phu, Ho Chi Minh City';
+    $to_address = !empty($order['shipping_address']) ? trim($order['shipping_address']) : '123 Nguyen Van Cu Street, Ninh Kieu District, Can Tho City';
 
     $api_url = getenv('GHN_API_URL') ?: 'https://dev-online-gateway.ghn.vn/shiip/public-api/v2';
     $payload = [

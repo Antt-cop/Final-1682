@@ -50,7 +50,7 @@ class VNPayPaymentService {
         }
 
         if (empty($orderInfo)) {
-            $orderInfo = "Thanh toan don hang #" . $orderId . " - Dong Khoi Store";
+            $orderInfo = "Payment for order #" . $orderId . " - Dong Khoi Store";
         }
 
         $inputData = [
@@ -61,7 +61,7 @@ class VNPayPaymentService {
             "vnp_CreateDate" => date('YmdHis'),
             "vnp_CurrCode"   => "VND",
             "vnp_IpAddr"     => $ipAddr,
-            "vnp_Locale"     => "vn",
+            "vnp_Locale"     => "en",
             "vnp_OrderInfo"  => $orderInfo,
             "vnp_OrderType"  => "billpayment",
             "vnp_ReturnUrl"  => $this->returnUrl,
@@ -155,22 +155,22 @@ class VNPayPaymentService {
      */
     public function getResponseDescription(string $code): string {
         $messages = [
-            '00' => 'Giao dịch thành công (Transaction successful)',
-            '07' => 'Trừ tiền thành công. Giao dịch bị nghi ngờ (liên quan tới lừa đảo, giao dịch bất thường).',
-            '09' => 'Thẻ/Tài khoản chưa đăng ký dịch vụ InternetBanking tại ngân hàng.',
-            '10' => 'Xác thực thông tin thẻ/tài khoản không đúng quá 3 lần.',
-            '11' => 'Hết hạn chờ thanh toán. Xin vui lòng thực hiện lại giao dịch.',
-            '12' => 'Thẻ/Tài khoản bị khóa.',
-            '13' => 'Quý khách nhập sai mật khẩu xác thực giao dịch (OTP).',
-            '24' => 'Khách hàng hủy giao dịch.',
-            '51' => 'Tài khoản không đủ số dư để thực hiện giao dịch.',
-            '65' => 'Tài khoản đã vượt quá hạn mức giao dịch trong ngày.',
-            '75' => 'Ngân hàng thanh toán đang bảo trì.',
-            '79' => 'Nhập sai mật khẩu thanh toán quá số lần quy định.',
-            '99' => 'Lỗi không xác định khác.'
+            '00' => 'Transaction successful.',
+            '07' => 'Payment deducted successfully, but transaction is flagged for suspected irregular activity.',
+            '09' => 'Card/Account has not registered for Internet Banking service at the issuing bank.',
+            '10' => 'Card/Account verification failed more than 3 times.',
+            '11' => 'Payment session expired. Please initiate the transaction again.',
+            '12' => 'Card/Account is locked.',
+            '13' => 'Incorrect transaction authentication password (OTP) entered.',
+            '24' => 'Customer cancelled the transaction.',
+            '51' => 'Insufficient account balance to complete the transaction.',
+            '65' => 'Account has exceeded the daily transaction limit.',
+            '75' => 'Issuing bank payment system is currently under maintenance.',
+            '79' => 'Payment password entered incorrectly too many times.',
+            '99' => 'Unknown payment gateway error.'
         ];
 
-        return $messages[$code] ?? 'Lỗi giao dịch không xác định (Mã: ' . $code . ')';
+        return $messages[$code] ?? 'Unknown transaction error (Code: ' . $code . ')';
     }
 
     public function getTmnCode(): string {
