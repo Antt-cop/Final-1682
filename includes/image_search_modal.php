@@ -39,7 +39,7 @@ $geminiConfigured = !empty($_ENV['GEMINI_API_KEY'] ?? getenv('GEMINI_API_KEY') ?
                             <strong>AI Vision Smart Simulation Mode is Active!</strong>
                             <p class="mb-1 text-muted" style="color: #475569 !important;">
                                 You can upload any product image, take a photo with your webcam, or select sample products below.
-                                <br><small>To connect direct Google Gemini 1.5 Cloud Vision API, set <code>GEMINI_API_KEY=...</code> in <code>.env</code> (Free key at <a href="https://aistudio.google.com/" target="_blank" class="font-weight-bold text-primary">Google AI Studio <i class="fas fa-external-link-alt"></i></a>).</small>
+                                <br><small>To connect direct Google Gemini Cloud Vision API, set <code>GEMINI_API_KEY=...</code> in <code>.env</code> (Free key at <a href="https://aistudio.google.com/" target="_blank" class="font-weight-bold text-primary">Google AI Studio <i class="fas fa-external-link-alt"></i></a>).</small>
                             </p>
                         </div>
                     </div>

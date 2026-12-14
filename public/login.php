@@ -103,22 +103,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($role !== 'admin' && in_array($status, ['rejected', 'banned', 'inactive'], true)) {
                     $errors[] = 'Your account is currently ' . htmlspecialchars($status) . '. Please contact Hotline 09 730 25 730 for support.';
                 } else {
+                    $target = $_REQUEST['redirect'] ?? '';
+                    if ($role === 'admin') {
+                        // Seed an independent Admin session file + cookie so Admin & Buyer tabs never collide!
+                        $existingAdminSid = $_COOKIE['DONGKHOI_ADMIN_SID'] ?? '';
+                        $buyerSid = session_id();
+                        session_write_close();
+                        session_name('DONGKHOI_ADMIN_SID');
+                        if (!empty($existingAdminSid) && $existingAdminSid !== $buyerSid && preg_match('/^[a-zA-Z0-9,-]{16,128}$/', $existingAdminSid)) {
+                            session_id($existingAdminSid);
+                        } else {
+                            session_id(session_create_id());
+                        }
+                        session_start();
+                        $_SESSION['user_id']   = $id;
+                        $_SESSION['user_name'] = $name;
+                        $_SESSION['role']      = $role;
+                        $_SESSION['status']    = $status;
+
+                        if (!empty($target) && (strpos($target, BASE_URL) === 0 || (strpos($target, '/') === 0 && strpos($target, '//') !== 0))) {
+                            header('Location: ' . $target);
+                            exit;
+                        }
+                        header('Location: ../admin/dashboard.php');
+                        exit;
+                    }
+
                     $_SESSION['user_id']   = $id;
                     $_SESSION['user_name'] = $name;
                     $_SESSION['role']      = $role;
                     $_SESSION['status']    = $status;
 
-                    $target = $_REQUEST['redirect'] ?? '';
                     if (!empty($target) && (strpos($target, BASE_URL) === 0 || (strpos($target, '/') === 0 && strpos($target, '//') !== 0))) {
                         header('Location: ' . $target);
                         exit;
                     }
 
-                    if ($role === 'admin') {
-                        header('Location: ../admin/dashboard.php');
-                    } else {
-                        header('Location: ../index.php');
-                    }
+                    header('Location: ../index.php');
                     exit;
                 }
             } else {

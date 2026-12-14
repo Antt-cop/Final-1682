@@ -18,12 +18,67 @@ $active_tab   = isset($_GET['tab']) ? trim($_GET['tab']) : 'all';
 
 // Remove accents for smart search matching
 function remove_accents($str) {
+    $str = str_replace(['đ', 'Đ'], ['d', 'D'], (string)$str);
     if (function_exists('transliterator_transliterate')) {
         $str = transliterator_transliterate('Any-Latin; Latin-ASCII; Lower()', $str);
     } else {
         $str = @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $str);
     }
     return strtolower(trim($str));
+}
+
+// Bilingual Vietnamese <-> English keyword aliases so accent-free Vietnamese searches
+// (e.g. "tra xanh", "mi hao hao", "ca ngu", "xuc xich", "nuoc mam") match English catalog SKUs
+function expand_bilingual_aliases($text_clean) {
+    static $vi_en_map = [
+        'tra xanh'     => 'green tea zero degree',
+        'tra o long'   => 'oolong tea plus',
+        'tra sua'      => 'macchiato milk tea',
+        'tra den'      => 'lipton black tea',
+        'mi hao hao'   => 'hao hao noodles',
+        'mi tom'       => 'hao hao omachi noodles',
+        'mi ly'        => 'cup noodles handy hao hao',
+        'gao'          => 'st25 fragrant rice',
+        'pho kho'      => 'dried rice pho noodles vifon',
+        'bun kho'      => 'dried rice vermicelli safoco',
+        'ca ngu'       => 'canned tuna ha long',
+        'ca nuc'       => 'mackerel tomato sauce',
+        'ca trich'     => 'sardines tomato sauce',
+        'thit heo'     => 'stewed pork vissan',
+        'thit bo'      => 'stewed beef meatballs',
+        'pate'         => 'pork liver pate ha long',
+        'bap ngot'     => 'sweet kernel corn',
+        'xuc xich'     => 'smoked sausages frankfurters duc viet vissan',
+        'cha lua'      => 'steamed pork roll cha lua',
+        'cha bo'       => 'steamed beef ham cha bo',
+        'thit xong khoi'=> 'smoked bacon cp',
+        'ga tuoi'      => 'clean whole chicken cp',
+        'ca vien'      => 'fish balls frozen',
+        'bo vien'      => 'beef meatballs frozen',
+        'sua tuoi'     => 'vinamilk uht fresh milk',
+        'sua chua'     => 'yogurt vinamilk yomost',
+        'pho mai'      => 'laughing cow cheese',
+        'bo dau phong' => 'peanut butter',
+        'hat dieu'     => 'roasted salted cashew nuts',
+        'dau phong'    => 'coated peanuts tan tan',
+        'banh chocopie'=> 'orion chocopie marshmallow',
+        'banh quy'     => 'cosy marie milk biscuits',
+        'keo deo'      => 'chupa chups gummy',
+        'ca phe'       => 'g7 instant coffee maccoffee',
+        'nuoc suoi'    => 'aquafina dasani lavie mineral water',
+        'nuoc khoang'  => 'dasani lavie mineral water',
+        'nuoc tang luc'=> 'red bull sting energy',
+        'nuoc cam'     => 'minute maid orange juice vfresh',
+        'nuoc mam'     => 'nam ngu anchovy fish sauce',
+        'bot ngot'     => 'ajinomoto monosodium glutamate',
+        'duong trang'  => 'bien hoa white refined sugar',
+    ];
+    foreach ($vi_en_map as $vi => $en) {
+        if ($text_clean === $vi || strpos($text_clean, $vi) !== false) {
+            $text_clean .= ' ' . $en;
+        }
+    }
+    return trim($text_clean);
 }
 
 // 1. Fetch categories and count products
@@ -57,31 +112,45 @@ if ($res) {
     }
 }
 
-// 3. Search filtering
+// 3. Search filtering (stopword-clean so units like 320ml / Can don't pull unrelated SKUs)
 $products = [];
 if ($search_query !== '') {
-    $sq_clean = remove_accents($search_query);
-    $words = array_filter(explode(' ', $sq_clean));
+    $sq_raw_clean = remove_accents($search_query);
+    $sq_clean = expand_bilingual_aliases($sq_raw_clean);
+    $stop_units = ['ml','l','g','kg','can','box','pack','bottle','soft','drink','in','with','and','the','of'];
+    $words = array_values(array_filter(
+        preg_split('/[^a-z0-9]+/', $sq_clean),
+        fn($w) => mb_strlen($w) >= 2 && !in_array($w, $stop_units, true) && !preg_match('/^\d+(?:ml|g|kg|l)?$/', $w)
+    ));
+    if (empty($words)) {
+        $words = array_filter(explode(' ', $sq_clean));
+    }
 
     foreach ($raw_products as $p) {
         $p_name_clean = remove_accents($p['name'] ?? '');
         $p_cat_clean  = remove_accents($p['category_name'] ?? '');
         $score = 0;
 
-        if (mb_strpos($p_name_clean, $sq_clean) !== false) {
-            $score += 100;
-        } elseif (mb_strpos($p_cat_clean, $sq_clean) !== false) {
+        if (mb_strpos($p_name_clean, $sq_raw_clean) !== false) {
+            $score += 120;
+        } elseif (mb_strpos($p_cat_clean, $sq_raw_clean) !== false) {
             $score += 60;
         }
 
         $matched_words = 0;
         foreach ($words as $w) {
-            if (mb_strlen($w) >= 2 && (mb_strpos($p_name_clean, $w) !== false || mb_strpos($p_cat_clean, $w) !== false)) {
+            if (preg_match('/\b' . preg_quote($w, '/') . '\b/', $p_name_clean)) {
                 $matched_words++;
+                $score += 45;
+            } elseif (mb_strlen($w) >= 4 && mb_strpos($p_name_clean, $w) !== false) {
+                $matched_words++;
+                $score += 25;
+            } elseif (mb_strlen($w) >= 4 && mb_strpos($p_cat_clean, $w) !== false) {
+                $score += 10;
             }
         }
-        if (count($words) > 0 && $matched_words > 0) {
-            $score += ($matched_words / count($words)) * 50;
+        if (count($words) > 1 && $matched_words >= 2) {
+            $score += 60;
         }
 
         if ($score > 0) {
@@ -93,6 +162,10 @@ if ($search_query !== '') {
     usort($products, function($a, $b) {
         return ($b['search_score'] ?? 0) <=> ($a['search_score'] ?? 0);
     });
+
+    if (!empty($products) && ($products[0]['search_score'] ?? 0) >= 100) {
+        $products = array_values(array_filter($products, fn($item) => ($item['search_score'] ?? 0) >= 35));
+    }
 } else {
     $products = $raw_products;
 }

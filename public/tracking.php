@@ -383,9 +383,23 @@ include INCLUDES_PATH . '/header.php';
                                 <div class="card-footer bg-light d-flex align-items-center justify-content-between flex-wrap" style="gap: 8px;">
                                     <!-- LEFT: GHN Shipping Info -->
                                     <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
-                                        <?php if ($gd && !empty($gd['status'])): ?>
-                                            <span class="badge badge-<?= ghn_badge_class($gd['status']) ?>" style="font-size:0.82rem; padding:4px 10px; letter-spacing:0.4px;">
-                                                <?= strtoupper(str_replace('_', ' ', $gd['status'])) ?>
+                                        <?php
+                                            $effective_ghn_status = ($gd && !empty($gd['status'])) ? $gd['status'] : '';
+                                            if (!empty($order['ghn_warehouse'])) {
+                                                if ($order['status'] === 'delivered') {
+                                                    $effective_ghn_status = 'delivered';
+                                                } elseif ($order['status'] === 'shipped' && in_array(strtolower($effective_ghn_status), ['', 'ready_to_pick', 'picking'], true)) {
+                                                    $effective_ghn_status = 'delivering';
+                                                } elseif ($order['status'] === 'returned') {
+                                                    $effective_ghn_status = 'returned';
+                                                } elseif ($order['status'] === 'cancelled') {
+                                                    $effective_ghn_status = 'cancel';
+                                                }
+                                            }
+                                        ?>
+                                        <?php if ($effective_ghn_status !== ''): ?>
+                                            <span class="badge badge-<?= ghn_badge_class($effective_ghn_status) ?>" style="font-size:0.82rem; padding:4px 10px; letter-spacing:0.4px;">
+                                                <?= strtoupper(str_replace('_', ' ', $effective_ghn_status)) ?>
                                             </span>
                                         <?php endif; ?>
                                         <?php if (!empty($order['ghn_warehouse'])): ?>
@@ -486,6 +500,17 @@ include INCLUDES_PATH . '/header.php';
                                                     title="Report missing items, shortage, or damaged goods">
                                                 <i class="fas fa-exclamation-triangle text-warning mr-1"></i> Report Shortage / Issue
                                             </button>
+                                        <?php endif; ?>
+
+                                        <?php
+                                        $pmLower = strtolower(trim($order['payment_method'] ?? ''));
+                                        $can_retry_pay = ($order['status'] === 'pending' && $order['payment_status'] !== 'paid' && in_array($pmLower, ['vnpay', 'momo'], true));
+                                        ?>
+                                        <?php if ($can_retry_pay): ?>
+                                            <a href="<?= BASE_URL ?>/app/handlers/retry_payment.php?order_id=<?= (int)$order['id'] ?>"
+                                               class="btn btn-sm btn-primary font-weight-bold shadow-sm">
+                                                <i class="fas fa-credit-card mr-1"></i> Pay Now (<?= strtoupper($pmLower) ?>)
+                                            </a>
                                         <?php endif; ?>
 
                                         <?php if ($can_cancel): ?>

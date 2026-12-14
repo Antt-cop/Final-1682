@@ -11,7 +11,12 @@ class GeminiVisionService {
 
     public function __construct($apiKey = null, $model = null) {
         $this->apiKey = $apiKey ?: ($_ENV['GEMINI_API_KEY'] ?? getenv('GEMINI_API_KEY') ?? '');
-        $this->model  = $model ?: ($_ENV['GEMINI_MODEL'] ?? getenv('GEMINI_MODEL') ?? 'gemini-1.5-flash');
+        $cfgModel = trim($model ?: ($_ENV['GEMINI_MODEL'] ?? getenv('GEMINI_MODEL') ?? ''));
+        // Auto-upgrade legacy retired gemini-1.5-flash to current Gemini 2.5 Flash
+        if ($cfgModel === '' || stripos($cfgModel, 'gemini-1.5') === 0) {
+            $cfgModel = 'gemini-2.5-flash';
+        }
+        $this->model = $cfgModel;
     }
 
     /**
@@ -28,7 +33,7 @@ class GeminiVisionService {
      * @param string $mimeType Mime type (e.g. image/jpeg, image/png, image/webp)
      * @return array ['success' => bool, 'data' => array, 'raw' => string, 'error' => string]
      */
-    public function identifyProductFromImage($imagePath, $mimeType = 'image/jpeg') {
+    public function identifyProductFromImage($imagePath, $mimeType = 'image/jpeg', array $catalogNames = []) {
         if (!$this->isConfigured()) {
             return [
                 'success' => false,
@@ -68,36 +73,37 @@ class GeminiVisionService {
 
         $base64Image = base64_encode($imageData);
 
-        $prompt = "You are an AI product recognition assistant for Dong Khoi Store, a B2B Wholesale & Canteen Marketplace (food, beverages, instant noodles, canned goods, snacks, retail goods).
+        $catalogContext = '';
+        if (!empty($catalogNames)) {
+            $catalogContext = "\n\nStore Catalog SKUs (if the image matches or closely resembles one of these products, return its EXACT name in `product_name` and core brand/item in `primary_keyword`):\n- " . implode("\n- ", array_slice($catalogNames, 0, 80));
+        }
+
+        $prompt = "You are an AI product recognition assistant for Dong Khoi Store, a B2B Wholesale & Canteen Marketplace (food, beverages, instant noodles, canned goods, snacks, chilled/frozen goods).
 
 Your task is to identify the EXACT product shown in the image.
 
 Rules:
-1. Prioritize standard English or international brand and product naming (e.g., 'Hao Hao Hot & Sour Shrimp Noodles', 'Zero Degree Green Tea', 'Coca-Cola', 'Pepsi', 'Ha Long Canned Tuna', 'Duc Viet Sausages', 'Vfresh Fruit Juice', 'ST25 Rice', 'Red Bull Energy Drink').
-2. Identify brand, category, and main searchable keywords.
-3. If unsure of the exact variant, return the most prominent brand and item type.
-4. Output MUST be valid JSON conforming to the schema below.
+1. If the product matches an item in the Store Catalog SKUs list, use that exact catalog product name in `product_name`, and put a concise 2-4 word brand + item phrase in `primary_keyword` (do NOT include weights like 320ml/500g in `primary_keyword`).
+2. Identify brand, category, and main searchable keywords accurately.
+3. Output MUST be valid JSON conforming to the schema below.{$catalogContext}
 
 JSON Schema:
 {
-    \"primary_keyword\": \"Primary product search keyword in English\",
+    \"primary_keyword\": \"Concise English brand + product type (e.g. 'Orion Chocopie', 'Red Bull Energy Drink', 'Ha Long Canned Tuna')\",
     \"product_name\": \"Full English product name\",
-    \"brand\": \"Brand name (e.g. Acecook, Coca-Cola, Tan Hiep Phat, Vinamilk, Trung Nguyen, Vissan)\",
-    \"category\": \"Category name (Beverages, Canned Foods, Dry Foods & Packaged Goods, Chilled & Fresh Packaged Foods, Other)\",
+    \"brand\": \"Brand name (e.g. Acecook, Coca-Cola, Pepsi, Orion, Vinamilk, Vissan, Ha Long)\",
+    \"category\": \"Category name (Beverages, Canned Foods, Dry Foods & Packaged Goods, Chilled & Fresh Packaged Foods)\",
     \"confidence\": 0.95,
-    \"features\": \"Brief note on packaging, volume or flavor if recognized\"
+    \"features\": \"Brief note on packaging, volume or flavor recognized\"
 }";
 
-        $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" . urlencode($this->model) . ":generateContent?key=" . urlencode($this->apiKey);
-
+        $candidateModels = array_values(array_unique([$this->model, 'gemini-2.5-flash', 'gemini-2.0-flash']));
         $payload = [
             'contents' => [
                 [
                     'role' => 'user',
                     'parts' => [
-                        [
-                            'text' => $prompt
-                        ],
+                        ['text' => $prompt],
                         [
                             'inlineData' => [
                                 'mimeType' => $mimeType,
@@ -114,20 +120,28 @@ JSON Schema:
             ]
         ];
 
-        $ch = curl_init($endpoint);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Content-Type: application/json'
-        ]);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
-        curl_setopt($ch, CURLOPT_TIMEOUT, 25);
-        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false); // For local Laragon environments
+        $response = '';
+        $httpCode = 0;
+        $curlError = '';
+        foreach ($candidateModels as $tryModel) {
+            $endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" . urlencode($tryModel) . ":generateContent?key=" . urlencode($this->apiKey);
+            $ch = curl_init($endpoint);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($payload));
+            curl_setopt($ch, CURLOPT_TIMEOUT, 20);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
 
-        $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $curlError = curl_error($ch);
-        curl_close($ch);
+            $response = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlError = curl_error($ch);
+            curl_close($ch);
+
+            if (!$curlError && $httpCode === 200) {
+                break;
+            }
+        }
 
         if ($curlError) {
             return [

@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $agreementId = intval($_POST['agreement_id'] ?? 0);
         $delRes = $standingService->deleteAgreement($agreementId);
         $message = $delRes['message'];
-        $messageType = $delRes['success'] ? 'success' : 'warning';
+        $messageType = $delRes['success'] ? 'success' : 'danger';
     }
 }
 
@@ -237,9 +237,11 @@ $zoneLabels = [
         </button>
     </div>
 
-    <?php if (!empty($message)): ?>
+    <?php if (!empty($message)):
+        $alertIcon = ($messageType === 'danger') ? 'fa-times-circle' : (($messageType === 'warning') ? 'fa-exclamation-triangle' : 'fa-check-circle');
+    ?>
         <div class="alert alert-<?= $messageType ?> alert-dismissible fade show no-print" role="alert">
-            <i class="fas fa-check-circle mr-1"></i> <?= htmlspecialchars($message) ?>
+            <i class="fas <?= $alertIcon ?> mr-1"></i> <?= htmlspecialchars($message) ?>
             <button type="button" class="close" data-dismiss="alert">&times;</button>
         </div>
     <?php endif; ?>

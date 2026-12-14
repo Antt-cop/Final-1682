@@ -1,6 +1,6 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) { session_start(); }
 if (!defined('ROOT_PATH')) { require_once __DIR__ . '/../bootstrap.php'; }
+if (session_status() === PHP_SESSION_NONE) { session_start(); }
 // Set default page title and current page
 if (!isset($page_title)) {
     $page_title = 'DONG KHOI';

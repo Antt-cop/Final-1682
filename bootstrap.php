@@ -25,6 +25,17 @@ if (!defined('BASE_URL')) {
     define('BASE_URL', $baseUrl);
 }
 
+// ── Isolated Admin vs Storefront Session Cookie Names ─────────────────────
+// Allows Admin tabs and Buyer tabs to stay logged in simultaneously in the same browser window!
+if (session_status() === PHP_SESSION_NONE && !headers_sent()) {
+    $reqScript = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? ($_SERVER['PHP_SELF'] ?? ''));
+    $adminHandlers = ['admin_orders.php', 'admin_products.php', 'admin_disputes.php', 'ghn_settings.php'];
+    $isAdminCtx = (strpos($reqScript, '/admin/') !== false)
+        || in_array(basename($reqScript), $adminHandlers, true)
+        || (($_GET['ctx'] ?? ($_POST['ctx'] ?? '')) === 'admin');
+    session_name($isAdminCtx ? 'DONGKHOI_ADMIN_SID' : 'DONGKHOI_BUYER_SID');
+}
+
 // ── Load .env variables (Robust parser) ──────────────────────────────────
 $envFile = ROOT_PATH . '/.env';
 if (file_exists($envFile)) {

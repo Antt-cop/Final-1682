@@ -131,7 +131,7 @@ $conn = getDbConnection();
                         <a href="<?= BASE_URL ?>/admin/account.php" class="mr-3 text-dark font-weight-bold" style="text-decoration: none;" title="Manage Admin Profile &amp; Password">
                             <i class="fas fa-user-circle text-primary"></i> <?= htmlspecialchars($_SESSION['user_name'] ?? 'Admin') ?>
                         </a>
-                        <a href="<?= BASE_URL ?>/app/handlers/logout.php" class="btn btn-sm btn-danger"><i class="fas fa-sign-out-alt"></i> Logout</a>
+                        <a href="<?= BASE_URL ?>/app/handlers/logout.php?ctx=admin" class="btn btn-sm btn-danger"><i class="fas fa-sign-out-alt"></i> Logout</a>
                     </div>
                 </div>
             </nav>

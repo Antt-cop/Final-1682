@@ -11,25 +11,30 @@ class VNPayPaymentService {
     private string $vnpUrl;
     private string $returnUrl;
     private string $apiUrl;
+    private bool $simulatorMode;
+    private string $dynamicAppUrl;
 
     public function __construct() {
-        $this->tmnCode    = $_ENV['VNPAY_TMN_CODE'] ?? getenv('VNPAY_TMN_CODE') ?: '6GDEDSJU';
-        $this->hashSecret = $_ENV['VNPAY_HASH_SECRET'] ?? getenv('VNPAY_HASH_SECRET') ?: 'KVOTAGNYZOLUUHIORFYABBJTCJPCDOHX';
-        $this->vnpUrl     = $_ENV['VNPAY_URL'] ?? getenv('VNPAY_URL') ?: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
-        $this->apiUrl     = $_ENV['VNPAY_API_URL'] ?? getenv('VNPAY_API_URL') ?: 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction';
+        $this->tmnCode       = $_ENV['VNPAY_TMN_CODE'] ?? getenv('VNPAY_TMN_CODE') ?: '6GDEDSJU';
+        $this->hashSecret    = $_ENV['VNPAY_HASH_SECRET'] ?? getenv('VNPAY_HASH_SECRET') ?: 'KVOTAGNYZOLUUHIORFYABBJTCJPCDOHX';
+        $this->vnpUrl        = $_ENV['VNPAY_URL'] ?? getenv('VNPAY_URL') ?: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html';
+        $this->apiUrl        = $_ENV['VNPAY_API_URL'] ?? getenv('VNPAY_API_URL') ?: 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction';
+        $this->simulatorMode = filter_var($_ENV['VNPAY_SIMULATOR_MODE'] ?? getenv('VNPAY_SIMULATOR_MODE') ?: false, FILTER_VALIDATE_BOOLEAN);
 
-        // Dynamic URL resolution for returnUrl if not strictly defined in .env
-        $appUrl = $_ENV['APP_URL'] ?? getenv('APP_URL') ?: '';
-        if (empty($appUrl)) {
-            $defaultHost = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? "https" : "http") . "://" . ($_SERVER['HTTP_HOST'] ?? 'localhost');
-            $baseUrl = defined('BASE_URL') ? BASE_URL : '';
-            $baseUrl = preg_replace('/^[a-zA-Z]:/', '', $baseUrl);
-            $appUrl = rtrim($defaultHost . $baseUrl, '/');
+        // Current request origin (preserves localhost vs 127.0.0.1 session isolation)
+        $scheme  = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
+        $host    = $_SERVER['HTTP_HOST'] ?? 'localhost';
+        $baseUrl = defined('BASE_URL') ? BASE_URL : '';
+        $baseUrl = preg_replace('/^[a-zA-Z]:/', '', $baseUrl);
+        $this->dynamicAppUrl = rtrim($scheme . '://' . $host . $baseUrl, '/');
+
+        // Dynamic URL resolution for returnUrl (always matches current host: localhost or 127.0.0.1)
+        if ($this->simulatorMode) {
+            $this->returnUrl = $this->dynamicAppUrl . '/public/vnpay_return.php';
         } else {
-            $appUrl = rtrim($appUrl, '/');
+            $envReturn = $_ENV['VNPAY_RETURN_URL'] ?? getenv('VNPAY_RETURN_URL') ?: '';
+            $this->returnUrl = !empty($envReturn) ? $envReturn : ($this->dynamicAppUrl . '/public/vnpay_return.php');
         }
-
-        $this->returnUrl = $_ENV['VNPAY_RETURN_URL'] ?? getenv('VNPAY_RETURN_URL') ?: ($appUrl . '/public/vnpay_return.php');
     }
 
     /**
@@ -90,7 +95,33 @@ class VNPayPaymentService {
         // Calculate HMAC-SHA512 secure signature
         $vnpSecureHash = hash_hmac('sha512', $hashData, $this->hashSecret);
 
-        return $this->vnpUrl . "?" . $query . 'vnp_SecureHash=' . $vnpSecureHash;
+        $gatewayBase = $this->simulatorMode
+            ? ($this->dynamicAppUrl . '/public/vnpay_simulator.php')
+            : $this->vnpUrl;
+
+        return $gatewayBase . "?" . $query . 'vnp_SecureHash=' . $vnpSecureHash;
+    }
+
+    /**
+     * Build a cryptographically signed VNPAY return URL (HMAC-SHA512) for the local sandbox simulator
+     */
+    public function createSignedReturnUrl(string $returnUrl, array $responseParams): string {
+        ksort($responseParams);
+        $hashData = "";
+        $query    = "";
+        $i        = 0;
+        foreach ($responseParams as $key => $value) {
+            if ($i == 1) {
+                $hashData .= '&' . urlencode($key) . "=" . urlencode((string)$value);
+            } else {
+                $hashData .= urlencode($key) . "=" . urlencode((string)$value);
+                $i = 1;
+            }
+            $query .= urlencode($key) . "=" . urlencode((string)$value) . '&';
+        }
+        $vnpSecureHash = hash_hmac('sha512', $hashData, $this->hashSecret);
+        $sep = (strpos($returnUrl, '?') !== false) ? '&' : '?';
+        return $returnUrl . $sep . $query . 'vnp_SecureHash=' . $vnpSecureHash;
     }
 
     /**

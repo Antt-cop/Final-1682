@@ -284,19 +284,20 @@
             dataType: 'json',
             timeout: 30000,
             success: function(resp) {
-                if (resp.status === 'success') {
+                if (resp && resp.status === 'success') {
                     renderResults(resp);
-                } else if (resp.status === 'config_required') {
-                    var fallbackKey = sampleKey || 'images/bev-002-main.jpg';
-                    simulateDemoMock(fallbackKey);
+                } else if (sampleKey && sampleMockDatabase[sampleKey]) {
+                    simulateDemoMock(sampleKey);
                 } else {
-                    var fallbackKey = sampleKey || 'images/bev-002-main.jpg';
-                    simulateDemoMock(fallbackKey);
+                    showError((resp && resp.message) ? resp.message : 'Unable to recognize product from this image.');
                 }
             },
             error: function(xhr, status, error) {
-                var fallbackKey = sampleKey || 'images/bev-002-main.jpg';
-                simulateDemoMock(fallbackKey);
+                if (sampleKey && sampleMockDatabase[sampleKey]) {
+                    simulateDemoMock(sampleKey);
+                } else {
+                    showError('Connection error while analyzing image. Please try again.');
+                }
             }
         });
     }
