@@ -1,4 +1,20 @@
+# Environment & secrets
 .env
-NOTES.md
-scratch/
+VNpaydemo
+
+# Runtime logs
 *.log
+
+# Local notes, academic docs & scratch files
+NOTES.md
+note
+scratch/
+docs/
+1682 - Topup/
+COMP1682-*.docx
+COMP1682-*.pdf
+
+# Reference & local editor/agent configs
+propnex-test-case-main/
+.agents/
+.cursor/
