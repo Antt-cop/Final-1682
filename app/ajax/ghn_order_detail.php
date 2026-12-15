@@ -30,7 +30,7 @@ if (!$order_id) {
 
 // 1. Fetch order (ensure it belongs to the current user) and get tracking_code
 $stmt = $conn->prepare(
-    "SELECT o.tracking_code, o.seller_id
+    "SELECT o.tracking_code
        FROM orders o
       WHERE o.id = ? AND o.user_id = ?
       LIMIT 1"
@@ -52,26 +52,15 @@ if (empty($order['tracking_code'])) {
 }
 
 $tracking_code = $order['tracking_code'];
-$seller_id     = intval($order['seller_id'] ?? 0);
 
-// 2. Resolve GHN token: try seller's shop first, fall back to default
+// 2. Resolve active GHN shop token (prefer default shop)
 $token   = '';
 $shop_id = '';
 
-if ($seller_id > 0) {
-    $res = $conn->query("SELECT shop_id, token FROM ghn_shops WHERE user_id = $seller_id LIMIT 1");
-    if ($res && $row = $res->fetch_assoc()) {
-        $shop_id = $row['shop_id'];
-        $token   = $row['token'];
-    }
-}
-
-if (empty($token)) {
-    $res = $conn->query("SELECT shop_id, token FROM ghn_shops WHERE user_id IS NULL OR is_default = 1 LIMIT 1");
-    if ($res && $row = $res->fetch_assoc()) {
-        $shop_id = $row['shop_id'];
-        $token   = $row['token'];
-    }
+$res = $conn->query("SELECT shop_id, token FROM ghn_shops ORDER BY is_default DESC, id ASC LIMIT 1");
+if ($res && $row = $res->fetch_assoc()) {
+    $shop_id = $row['shop_id'];
+    $token   = $row['token'];
 }
 
 if (empty($token)) {
@@ -111,5 +100,56 @@ if ($curl_err || $response === false) {
     exit;
 }
 
-// Pass GHN response straight through to the browser
-echo $response;
+// Decode GHN response and enrich with local webhook & order_logs timeline for this tracking code
+$decoded = json_decode($response, true);
+if (!is_array($decoded)) {
+    echo $response;
+    exit;
+}
+
+$timeline = [];
+
+// A. Parse real webhook events from ghn_webhook.log matching this tracking code
+$logFile = ROOT_PATH . '/ghn_webhook.log';
+if (file_exists($logFile)) {
+    $lines = @file($logFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if (is_array($lines)) {
+        foreach ($lines as $line) {
+            if (strpos($line, $tracking_code) === false || strpos($line, 'Webhook Received:') === false) {
+                continue;
+            }
+            $ts = substr($line, 0, 19);
+            $jsonPos = strpos($line, '{');
+            if ($jsonPos !== false) {
+                $payload = json_decode(substr($line, $jsonPos), true);
+                if (is_array($payload) && ($payload['OrderCode'] ?? '') === $tracking_code) {
+                    $timeline[] = [
+                        'source'    => 'webhook',
+                        'status'    => strtolower((string)($payload['Status'] ?? '')),
+                        'warehouse' => (string)($payload['Warehouse'] ?? ''),
+                        'reason'    => (string)($payload['Reason'] ?? ''),
+                        'time'      => $ts,
+                    ];
+                }
+            }
+        }
+    }
+}
+
+// B. Fetch order_logs for this order (creation, GHN push, status updates)
+$orderEvents = [];
+$olStmt = $conn->prepare("SELECT new_status, note, created_at FROM order_logs WHERE order_id = ? ORDER BY created_at DESC LIMIT 10");
+if ($olStmt) {
+    $olStmt->bind_param("i", $order_id);
+    $olStmt->execute();
+    $olRes = $olStmt->get_result();
+    while ($r = $olRes->fetch_assoc()) {
+        $orderEvents[] = $r;
+    }
+    $olStmt->close();
+}
+
+$decoded['webhook_timeline'] = array_reverse($timeline);
+$decoded['order_events']     = $orderEvents;
+
+echo json_encode($decoded);

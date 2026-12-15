@@ -47,7 +47,7 @@ class VNPayPaymentService {
      * @return string    Full redirect URL to VNPAY Sandbox gateway
      */
     public function createPaymentUrl($orderId, $amount, string $orderInfo = '', string $bankCode = ''): string {
-        $amountInt = (int)round($amount * 100); // VNPAY multiplies amount by 100
+        $amountInt = ((int)round($amount)) * 100; // VNPAY requires whole VND multiplied by 100
         $txnRef    = $orderId . '_' . time();  // Unique reference for each payment attempt
         $ipAddr    = $_SERVER['REMOTE_ADDR'] ?? '127.0.0.1';
         if ($ipAddr === '::1') {
@@ -55,8 +55,10 @@ class VNPayPaymentService {
         }
 
         if (empty($orderInfo)) {
-            $orderInfo = "Payment for order #" . $orderId . " - Dong Khoi Store";
+            $orderInfo = "Payment for order " . $orderId . " Dong Khoi Store";
         }
+        // Strip special characters like (), # that can trigger VNPAY signature mismatch
+        $orderInfo = trim(preg_replace('/[^a-zA-Z0-9\s\-]/', '', $orderInfo));
 
         $inputData = [
             "vnp_Version"    => "2.1.0",
@@ -155,11 +157,22 @@ class VNPayPaymentService {
         $calculatedHash = hash_hmac('sha512', $hashData, $this->hashSecret);
         $isValid = hash_equals(strtolower($calculatedHash), strtolower($vnpSecureHash));
 
-        $txnRef = $params['vnp_TxnRef'] ?? '';
+        $txnRef  = $params['vnp_TxnRef'] ?? '';
         $orderId = 0;
+        $txnType = 'order';
+        $refId   = 0;
         if (!empty($txnRef)) {
             $parts = explode('_', $txnRef);
-            $orderId = intval($parts[0]);
+            if ($parts[0] === 'SOA' && isset($parts[1])) {
+                $txnType = 'soa';
+                $refId   = intval($parts[1]);
+            } elseif ($parts[0] === 'DEBT' && isset($parts[1])) {
+                $txnType = 'debt';
+                $refId   = intval($parts[1]);
+            } else {
+                $orderId = intval($parts[0]);
+                $refId   = $orderId;
+            }
         }
 
         $responseCode = $params['vnp_ResponseCode'] ?? '99';
@@ -170,6 +183,8 @@ class VNPayPaymentService {
             'isSuccess'      => $isSuccess,
             'responseCode'   => $responseCode,
             'transactionNo'  => $params['vnp_TransactionNo'] ?? '',
+            'txnType'        => $txnType,
+            'refId'          => $refId,
             'orderId'        => $orderId,
             'txnRef'         => $txnRef,
             'amount'         => isset($params['vnp_Amount']) ? (floatval($params['vnp_Amount']) / 100) : 0,

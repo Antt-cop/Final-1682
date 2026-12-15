@@ -109,7 +109,7 @@ $batchesRes = $conn->query("
     JOIN users u ON a.user_id = u.id
     LEFT JOIN orders o ON o.batch_id = b.id
     GROUP BY b.id
-    ORDER BY b.scheduled_date DESC
+    ORDER BY (COUNT(CASE WHEN o.status NOT IN ('cancelled','returned') THEN o.id END) > 0) DESC, b.scheduled_date ASC
     LIMIT 30
 ");
 
@@ -294,6 +294,8 @@ $zoneLabels = [
                                         <span class="badge badge-success"><i class="fas fa-check-circle mr-1"></i> Signed &amp; Active</span>
                                     <?php elseif ($agr['status'] === 'pending_review'): ?>
                                         <span class="badge badge-warning text-dark font-weight-bold"><i class="fas fa-bell mr-1"></i> Proposal Review</span>
+                                    <?php elseif ($agr['status'] === 'pending_signature' && !empty($agr['signed_at'])): ?>
+                                        <span class="badge badge-primary"><i class="fas fa-check-double mr-1"></i> Partner Signed &mdash; Ready to Activate</span>
                                     <?php elseif ($agr['status'] === 'pending_signature'): ?>
                                         <span class="badge badge-info"><i class="fas fa-pen-nib mr-1"></i> Awaiting E-Sign</span>
                                     <?php elseif ($agr['status'] === 'paused'): ?>
@@ -303,7 +305,7 @@ $zoneLabels = [
                                     <?php endif; ?>
                                 </td>
                                 <td>
-                                    <a href="<?= BASE_URL ?>/public/contract-view.php?id=<?= $agr['id'] ?>" target="_blank" class="btn btn-sm btn-outline-dark mr-1" title="View / Print Full E-Contract">
+                                    <a href="<?= BASE_URL ?>/public/contract-view.php?id=<?= $agr['id'] ?>&amp;ctx=admin" target="_blank" class="btn btn-sm btn-outline-dark mr-1" title="View / Print Full E-Contract">
                                         <i class="fas fa-file-contract"></i>
                                     </a>
                                     <button type="button" class="btn btn-sm <?= $agr['status'] === 'pending_review' ? 'btn-warning text-dark font-weight-bold' : 'btn-outline-secondary' ?> mr-1" title="Review / Issue Offer / Edit"

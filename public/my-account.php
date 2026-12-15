@@ -414,6 +414,21 @@ include INCLUDES_PATH . '/header.php';
                                     <i class="fas fa-plus-circle mr-1"></i> Request B2B Standing Contract
                                 </button>
                             </div>
+                        <?php elseif ($latestAgreement['status'] === 'pending_signature' && !empty($latestAgreement['signed_at'])): ?>
+                            <div class="p-3 rounded border border-info bg-light">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="text-info small font-weight-bold"><i class="fas fa-hourglass-half mr-1"></i> SIGNED &mdash; AWAITING ADMIN ACTIVATION (WITHIN 12H)</span>
+                                    <span class="badge badge-info">#<?= htmlspecialchars($latestAgreement['agreement_code']) ?></span>
+                                </div>
+                                <h5 class="font-weight-bold text-dark mb-1"><?= htmlspecialchars($latestAgreement['title']) ?></h5>
+                                <div class="small text-muted mb-2">
+                                    Signed by <strong><?= htmlspecialchars($latestAgreement['signed_by_name']) ?></strong> &bull;
+                                    Approved Credit Line: <strong class="text-primary"><?= format_vnd($latestAgreement['approved_credit_limit'] ?? 20000000) ?></strong>
+                                </div>
+                                <a href="<?= BASE_URL ?>/public/contract-view.php?id=<?= (int)$latestAgreement['id'] ?>" class="btn btn-sm btn-outline-info font-weight-bold">
+                                    <i class="fas fa-file-contract mr-1"></i> View Signed E-Contract
+                                </a>
+                            </div>
                         <?php elseif ($latestAgreement['status'] === 'pending_signature'): ?>
                             <div class="p-3 rounded border border-warning" style="background: #fffbeb;">
                                 <div class="d-flex justify-content-between align-items-center mb-2">
@@ -535,7 +550,19 @@ include INCLUDES_PATH . '/header.php';
                                 <i class="fas fa-calendar-check text-danger mr-1"></i> Next SOA Cutoff: <?= htmlspecialchars($creditProfile['next_cutoff_display']) ?>
                             </small>
                         </div>
-                        <?php if (!$latestAgreement || !in_array($latestAgreement['status'], ['active', 'paused'], true)): ?>
+                        <?php if ((float)$creditProfile['current_debt'] > 0): ?>
+                        <div class="mt-3 d-flex align-items-center justify-content-between flex-wrap" style="gap: 8px;">
+                            <form action="<?= BASE_URL ?>/app/handlers/settle_statement.php" method="POST" class="d-inline">
+                                <input type="hidden" name="action" value="pay_current_debt">
+                                <button type="submit" class="btn btn-sm btn-primary font-weight-bold shadow-sm px-3" style="background:#005baa; border-color:#005baa;">
+                                    <i class="fas fa-credit-card mr-1"></i> Pay Debt via VNPAY (<?= format_vnd($creditProfile['current_debt']) ?>)
+                                </button>
+                            </form>
+                            <button type="button" class="btn btn-xs btn-link text-dark font-weight-bold p-0" data-toggle="modal" data-target="#statementsModal">
+                                <i class="fas fa-file-invoice-dollar mr-1"></i> View Statements of Account (<?= count($billingStatements) ?>)
+                            </button>
+                        </div>
+                        <?php elseif (!$latestAgreement || !in_array($latestAgreement['status'], ['active', 'paused'], true)): ?>
                         <div class="mt-2 text-right">
                             <button class="btn btn-xs btn-link text-dark font-weight-bold p-0" data-toggle="modal" data-target="#statementsModal">
                                 <i class="fas fa-file-invoice-dollar mr-1"></i> View Statements of Account (<?= count($billingStatements) ?>)
@@ -968,7 +995,8 @@ include INCLUDES_PATH . '/header.php';
                                         <td><strong><?= date('D, M d, Y', strtotime($batch['scheduled_date'])) ?></strong></td>
                                         <td>
                                             <span class="small text-muted"><?= date('M d, H:i', strtotime($batch['cut_off_time'])) ?></span>
-                                            <?php if (strtotime($batch['cut_off_time']) > time()): ?>
+                                            <?php $isBatchOpen = ($batch['status'] === 'scheduled' && strtotime($batch['cut_off_time']) > time()); ?>
+                                            <?php if ($isBatchOpen): ?>
                                                 <span class="badge badge-success ml-1">Open</span>
                                             <?php else: ?>
                                                 <span class="badge badge-secondary ml-1">Locked</span>
@@ -982,6 +1010,8 @@ include INCLUDES_PATH . '/header.php';
                                                 <span class="badge badge-info"><i class="fas fa-truck mr-1"></i> In Transit</span>
                                             <?php elseif ($batch['status'] === 'packing'): ?>
                                                 <span class="badge badge-warning text-dark"><i class="fas fa-box-open mr-1"></i> Packing</span>
+                                            <?php elseif ($batch['status'] === 'scheduled' && strtotime($batch['cut_off_time']) <= time() && (int)$batch['consolidated_order_count'] === 0): ?>
+                                                <span class="badge badge-secondary"><i class="fas fa-ban mr-1"></i> Closed (No Orders)</span>
                                             <?php else: ?>
                                                 <span class="badge badge-light border text-primary"><i class="fas fa-calendar mr-1"></i> Scheduled</span>
                                             <?php endif; ?>
@@ -1006,7 +1036,7 @@ include INCLUDES_PATH . '/header.php';
 
     <!-- Modal: Statements of Account (SOA) -->
     <div class="modal fade" id="statementsModal" tabindex="-1" role="dialog" aria-labelledby="statementsModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-lg modal-dialog-centered" role="document">
+        <div class="modal-dialog modal-lg modal-dialog-centered" role="document" style="max-width: 920px;">
             <div class="modal-content" style="border-radius: 12px; border: none; box-shadow: 0 15px 35px rgba(0,0,0,0.25);">
                 <div class="modal-header" style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); color: #fff; border-radius: 12px 12px 0 0; padding: 18px 24px;">
                     <h5 class="modal-title font-weight-bold text-white mb-0" id="statementsModalLabel">
@@ -1021,7 +1051,7 @@ include INCLUDES_PATH . '/header.php';
                         <i class="fas fa-info-circle text-primary mr-1"></i> All deferred wholesale releases within each 30-day calendar month cycle are consolidated into your monthly Statement of Account. Full settlement is strictly due by <strong>18:00 on the 5th of the following month</strong>.
                     </p>
                     <div class="table-responsive">
-                        <table class="table table-hover table-bordered align-middle">
+                        <table class="table table-sm table-hover table-bordered align-middle mb-0" style="font-size: 13px;">
                             <thead class="thead-light small text-uppercase font-weight-bold">
                                 <tr>
                                     <th>Statement Code</th>
@@ -1036,14 +1066,22 @@ include INCLUDES_PATH . '/header.php';
                                 <?php if (!empty($billingStatements)): ?>
                                     <?php foreach ($billingStatements as $stmt): 
                                         $unpaidAmt = max(0, (float)$stmt['total_amount'] - (float)$stmt['paid_amount']);
+                                        $isSettledSoa = ($stmt['status'] === 'settled' || $unpaidAmt <= 0);
                                         $cutoffStr = !empty($stmt['cutoff_datetime']) ? $stmt['cutoff_datetime'] : ($stmt['due_date'] . ' 18:00:00');
                                     ?>
                                     <tr>
-                                        <td class="font-weight-bold text-dark"><?= htmlspecialchars($stmt['statement_code']) ?></td>
-                                        <td class="small">
+                                        <td class="font-weight-bold text-dark text-nowrap"><?= htmlspecialchars($stmt['statement_code']) ?></td>
+                                        <td class="small text-nowrap">
                                             <?= date('M d', strtotime($stmt['cycle_start'])) ?> &ndash; <?= date('M d, Y', strtotime($stmt['cycle_end'])) ?>
                                         </td>
-                                        <td class="font-weight-bold text-danger"><?= format_vnd($unpaidAmt > 0 ? $unpaidAmt : $stmt['total_amount']) ?></td>
+                                        <td class="text-nowrap">
+                                            <?php if ($isSettledSoa): ?>
+                                                <span class="font-weight-bold text-success">0 ₫</span>
+                                                <div class="text-muted" style="font-size: 11px;">Paid: <?= format_vnd($stmt['total_amount']) ?></div>
+                                            <?php else: ?>
+                                                <span class="font-weight-bold text-danger"><?= format_vnd($unpaidAmt) ?></span>
+                                            <?php endif; ?>
+                                        </td>
                                         <td>
                                             <span class="small font-weight-bold <?= $stmt['status'] === 'overdue' ? 'text-danger' : 'text-dark' ?>">
                                                 18:00 &bull; <?= date('M d, Y', strtotime($cutoffStr)) ?>
@@ -1060,11 +1098,11 @@ include INCLUDES_PATH . '/header.php';
                                         </td>
                                         <td>
                                             <?php if ($stmt['status'] !== 'settled'): ?>
-                                                <form action="<?= BASE_URL ?>/app/handlers/settle_statement.php" method="POST" class="d-inline" onsubmit="return confirm('Settle Statement <?= htmlspecialchars($stmt['statement_code']) ?> via MoMo B2B Sandbox and restore your credit line?');">
+                                                <form action="<?= BASE_URL ?>/app/handlers/settle_statement.php" method="POST" class="d-inline">
+                                                    <input type="hidden" name="action" value="settle_soa">
                                                     <input type="hidden" name="statement_id" value="<?= $stmt['id'] ?>">
-                                                    <input type="hidden" name="payment_method" value="momo">
-                                                    <button type="submit" class="btn btn-sm btn-primary py-1 px-2 font-weight-bold" style="background:#a50064; border-color:#a50064;">
-                                                        <i class="fas fa-bolt mr-1"></i> Pay MoMo
+                                                    <button type="submit" class="btn btn-sm btn-primary py-1 px-2 font-weight-bold" style="background:#005baa; border-color:#005baa;">
+                                                        <i class="fas fa-credit-card mr-1"></i> Pay VNPAY
                                                     </button>
                                                 </form>
                                             <?php else: ?>

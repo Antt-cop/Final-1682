@@ -4,6 +4,9 @@
  * Include this at the top of any file that needs paths/db.
  */
 
+// -- Force Vietnam Timezone (UTC+7) so PHP & MySQL timestamps always match --
+date_default_timezone_set('Asia/Ho_Chi_Minh');
+
 // -- Root path (absolute, always correct regardless of caller depth) ------
 define('ROOT_PATH', __DIR__);
 define('APP_PATH',      ROOT_PATH . '/app');

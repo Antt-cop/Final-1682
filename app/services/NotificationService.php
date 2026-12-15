@@ -513,6 +513,45 @@ class NotificationService {
             );
         }
 
+        if ($event === 'contract_signed') {
+            $signedBy = !empty($agr['signed_by_name']) ? htmlspecialchars($agr['signed_by_name']) : 'Authorized Representative';
+            $subj = "[Signature Received] Thank You for Signing Contract #{$agr['agreement_code']}";
+            $html = "<p>Dear <strong>{$partnerName}</strong>,</p>
+                     <p>Thank you for digitally signing B2B Master Wholesale Distribution Agreement <strong>#{$code}</strong> (Signatory: <strong>{$signedBy}</strong>)!</p>
+                     <p>Our Administration team is now performing final verification of your signed agreement. Please allow <strong>at least 12 hours</strong> for Admin confirmation and official activation of your trade credit line (<strong>{$creditFmt}</strong>) and scheduled fleet deliveries.</p>
+                     {$summaryBox}";
+            $results['partner'] = $this->sendBrandedEmail(
+                $agr['partner_email'] ?? '',
+                $agr['username'] ?? '',
+                $subj,
+                $html,
+                "Thank you for signing Master Contract #{$agr['agreement_code']}! Please wait for Administration verification and activation within 12 hours.",
+                $contractUrl,
+                'VIEW SIGNED E-CONTRACT',
+                'CONTRACT_SIGNED_PARTNER'
+            );
+
+            $adminEmail = $this->getAdminEmail();
+            if ($adminEmail) {
+                $subjA = "[Action Required] Partner Signed Contract #{$agr['agreement_code']} — Ready to Activate";
+                $htmlA = "<p>Hello <strong>Administrator</strong>,</p>
+                          <p>Partner <strong>{$partnerName}</strong> has digitally signed Master Contract <strong>#{$code}</strong> (Signatory: <strong>{$signedBy}</strong>).</p>
+                          <p>Please inspect the signed contract and change its status to <strong>Active (Signed &amp; Scheduling Releases)</strong> in the Admin Panel to unlock their credit line and generate 4 weeks of fleet batches.</p>
+                          {$summaryBox}";
+                $results['admin'] = $this->sendBrandedEmail(
+                    $adminEmail,
+                    'Dong Khoi Admin',
+                    $subjA,
+                    $htmlA,
+                    "Partner {$partnerName} has signed Contract #{$agr['agreement_code']}. Please review and set status to Active.",
+                    $adminUrl,
+                    'REVIEW & ACTIVATE CONTRACT',
+                    'CONTRACT_SIGNED_ADMIN'
+                );
+            }
+            return $results;
+        }
+
         if ($event === 'contract_activated') {
             $signedBy = !empty($agr['signed_by_name']) ? htmlspecialchars($agr['signed_by_name']) : 'Authorized Representative';
             $subj = "[Activated] B2B Master Contract #{$agr['agreement_code']} is Now Active!";
@@ -713,5 +752,62 @@ class NotificationService {
         }
 
         return ['status' => 'skipped', 'message' => 'No email needed for status ' . $newStatus];
+    }
+
+    /**
+     * Send "Order Delivered / Completed" confirmation email to the buyer.
+     */
+    public function sendOrderDeliveredEmail(int $orderId): array {
+        $stmt = $this->conn->prepare("
+            SELECT o.*, u.username AS buyer_name, u.email AS buyer_email, u.institution_name
+            FROM orders o
+            JOIN users u ON u.id = o.user_id
+            WHERE o.id = ? LIMIT 1
+        ");
+        $stmt->bind_param("i", $orderId);
+        $stmt->execute();
+        $order = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$order || empty($order['buyer_email'])) {
+            return ['status' => 'skipped', 'message' => 'Order or buyer email unavailable'];
+        }
+
+        $orderNum    = str_pad($orderId, 5, '0', STR_PAD_LEFT);
+        $buyerName   = htmlspecialchars($order['institution_name'] ?: $order['buyer_name']);
+        $totalFmt    = number_format((float)$order['total_amount'], 0, ',', '.') . ' ₫';
+        $payStatus   = strtoupper($order['payment_status'] ?? 'paid');
+        $payMethod   = strtoupper(str_replace('_', ' ', $order['payment_method'] ?? 'cod'));
+        $trackCode   = htmlspecialchars($order['tracking_code'] ?: ('#' . $orderNum));
+        $hub         = htmlspecialchars($order['ghn_warehouse'] ?: 'Dong Khoi Can Tho Logistics');
+        $trackingUrl = $this->getAbsoluteBaseUrl() . '/public/tracking.php';
+
+        $subj = "[Order Completed] Your Order #{$orderNum} Has Been Delivered!";
+        $html = "<p>Dear <strong>{$buyerName}</strong>,</p>
+                 <p>Your order <strong>#{$orderNum}</strong> from <strong>Dong Khoi Store</strong> has been <strong>successfully delivered and completed</strong>!</p>
+                 <div style='background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:14px; margin:16px 0;'>
+                     <p style='margin:4px 0;'>• <strong>Order Number:</strong> #{$orderNum}</p>
+                     <p style='margin:4px 0;'>• <strong>Tracking Code:</strong> {$trackCode}</p>
+                     <p style='margin:4px 0;'>• <strong>Delivery Hub:</strong> {$hub}</p>
+                     <p style='margin:4px 0;'>• <strong>Total Amount:</strong> <strong style='color:#16a34a;'>{$totalFmt}</strong> ({$payMethod} — {$payStatus})</p>
+                 </div>
+                 <p style='font-size:13px; color:#475569;'>Thank you for choosing Dong Khoi Store! If you notice any shortage or damaged packaging, please submit a ticket via the <strong>Delivery Dispute Portal</strong> within 24 hours.</p>";
+
+        $res = $this->sendBrandedEmail(
+            $order['buyer_email'],
+            $order['buyer_name'],
+            $subj,
+            $html,
+            "Your Dong Khoi Store Order #{$orderNum} ({$totalFmt}) has been delivered and completed.",
+            $trackingUrl,
+            'VIEW COMPLETED ORDER',
+            'ORDER_DELIVERED_' . $orderId
+        );
+
+        if (($res['status'] ?? '') === 'success') {
+            @file_put_contents(ROOT_PATH . '/ghn_webhook.log', date('Y-m-d H:i:s') . " - Delivery completion email sent to {$order['buyer_email']} for Order #{$orderId}" . PHP_EOL, FILE_APPEND);
+        }
+
+        return $res;
     }
 }

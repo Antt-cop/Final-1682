@@ -138,7 +138,7 @@ include INCLUDES_PATH . '/header.php';
                                     <div class="card-body p-3">
                                         <!-- Mode 1: Standard Wholesale -->
                                         <div class="custom-control custom-radio mb-3 p-3 rounded bg-white border">
-                                            <input id="fulfillment_standard" name="fulfillment_mode" value="standard" type="radio" class="custom-control-input fulfillment-radio" checked>
+                                            <input id="fulfillment_standard" name="fulfillment_mode" value="standard" type="radio" class="custom-control-input fulfillment-radio" <?= !$candidateBatch ? 'checked' : '' ?>>
                                             <label class="custom-control-label font-weight-bold d-flex align-items-center" for="fulfillment_standard">
                                                 <i class="fas fa-truck text-secondary mr-2"></i> Standard Wholesale Delivery
                                             </label>
@@ -148,7 +148,7 @@ include INCLUDES_PATH . '/header.php';
                                         <!-- Mode 2: Consolidate with Next Batch (If available) -->
                                         <?php if ($candidateBatch): ?>
                                         <div class="custom-control custom-radio mb-3 p-3 rounded bg-white border border-success" style="border-left-width: 4px !important;">
-                                            <input id="fulfillment_batch" name="fulfillment_mode" value="batch_consolidation" type="radio" class="custom-control-input fulfillment-radio" data-batch-id="<?= $candidateBatch['id'] ?>">
+                                            <input id="fulfillment_batch" name="fulfillment_mode" value="batch_consolidation" type="radio" class="custom-control-input fulfillment-radio" data-batch-id="<?= $candidateBatch['id'] ?>" checked>
                                             <label class="custom-control-label font-weight-bold d-flex align-items-center text-success" for="fulfillment_batch">
                                                 <i class="fas fa-calendar-check mr-2"></i> Consolidate with Upcoming Batch #<?= htmlspecialchars($candidateBatch['batch_code']) ?>
                                                 <span class="badge badge-success ml-2">FREE Delivery</span>
@@ -433,6 +433,9 @@ $(document).ready(function() {
     $('.fulfillment-radio').on('change', function() {
         let mode = $(this).val();
         if (mode === 'batch_consolidation') {
+            if ($('#b2b_credit').length) {
+                $('#b2b_credit').prop('checked', true);
+            }
             $('#shipping-fee').html('<span class="badge badge-success px-2 py-1"><i class="fas fa-check mr-1"></i> FREE (Batch Delivery)</span>');
             $('#shipping_fee_input').val(0);
             updateTotal(0);
@@ -455,6 +458,8 @@ $(document).ready(function() {
             updateTotal(lastCalculatedFee);
         }
     });
+    // Sync initial shipping fee & payment method for default checked mode (e.g. Standing Batch)
+    $('.fulfillment-radio:checked').trigger('change');
 
     // On Ward Change -> Calculate Fee
     $('#ward').on('change', function() {

@@ -331,22 +331,18 @@ if ($action === 'push_ghn') {
 
         $conn->begin_transaction();
         try {
-            $upd = $conn->prepare("UPDATE orders SET tracking_code=?, status='shipped', ghn_fee=? WHERE id=?");
+            // Keep order in 'processing' when waybill is created (GHN status is ready_to_pick; moves to 'shipped' upon Picked/Delivering webhook)
+            $upd = $conn->prepare("UPDATE orders SET tracking_code=?, status='processing', ghn_fee=? WHERE id=?");
             $upd->bind_param('sdi', $tracking_code, $ghn_fee, $order_id);
             $upd->execute();
 
-            $log = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note) VALUES (?, ?, ?, 'shipped', ?, ?, ?)");
-            $note = "Admin pushed to GHN. Tracking: $tracking_code. Fee: $ghn_fee";
+            $log = $conn->prepare("INSERT INTO order_logs (order_id, user_id, old_status, new_status, old_payment_status, new_payment_status, note) VALUES (?, ?, ?, 'processing', ?, ?, ?)");
+            $note = "Admin pushed to GHN (Ready to Pick). Tracking: $tracking_code. Fee: $ghn_fee";
             $old_s = $order['status']; $pay = $order['payment_status'];
             $log->bind_param('iissss', $order_id, $current_user_id, $old_s, $pay, $pay, $note);
             $log->execute();
 
             $conn->commit();
-
-            // Send notification email when pushed to GHN
-            require_once ROOT_PATH . '/app/services/NotificationService.php';
-            $notifService = new \App\Services\NotificationService($conn);
-            $notifService->sendOrderDeliveringEmail($order_id);
 
             echo json_encode(['status' => 'success', 'tracking_code' => $tracking_code, 'ghn_fee' => $ghn_fee]);
         } catch (Exception $e) {

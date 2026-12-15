@@ -17,7 +17,7 @@ if ($order_id <= 0) {
 // Fetch order with user institution details, batch, and agreement
 $order_res = $conn->query("
     SELECT o.*, u.username, u.email, u.contact_phone, u.institution_name, u.shipping_address as user_address,
-           b.batch_code, b.scheduled_date as batch_scheduled_date,
+           b.batch_code, b.scheduled_date as batch_scheduled_date, b.tracking_ref as batch_truck_ref,
            a.agreement_code, a.title as agreement_title
     FROM orders o 
     LEFT JOIN users u ON o.user_id = u.id 
@@ -58,6 +58,13 @@ foreach ($items as $it) {
 }
 $shipping_fee = floatval($order['ghn_fee'] ?? 0);
 $grand_total  = floatval($order['total_amount']);
+
+// Detect delivery channel accurately (Scheduled Fleet Batch vs Own Truck vs GHN Express)
+$tcVal           = trim($order['tracking_code'] ?? '');
+$batchTruckRef   = trim($order['batch_truck_ref'] ?? '');
+$isFleetBatch    = !empty($order['batch_id']) || !empty($order['batch_code']);
+$isInternalTruck = $isFleetBatch || ($tcVal !== '' && preg_match('/^(TRUCK|FLEET|DKF)-/i', $tcVal));
+$fleetRefDisplay = $batchTruckRef ?: ($tcVal ?: ('Batch #' . ($order['batch_code'] ?? $order['id'])));
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -274,10 +281,20 @@ $grand_total  = floatval($order['total_amount']);
                                 echo $st_map[$order['status']] ?? htmlspecialchars($order['status']);
                                 ?>
                             </td>
+                            <?php if ($isInternalTruck): ?>
+                            <td><strong>Delivery Channel (Own Fleet):</strong></td>
+                            <td>
+                                <strong class="text-primary"><i class="fas fa-truck mr-1"></i><?= htmlspecialchars($fleetRefDisplay) ?></strong>
+                                <?php if ($isFleetBatch && !empty($order['batch_code'])): ?>
+                                    <span class="badge badge-info ml-1">#<?= htmlspecialchars($order['batch_code']) ?></span>
+                                <?php endif; ?>
+                            </td>
+                            <?php else: ?>
                             <td><strong>Logistics Tracking (GHN):</strong></td>
                             <td>
                                 <strong class="text-primary"><i class="fas fa-barcode mr-1"></i><?= htmlspecialchars($order['tracking_code'] ?: 'Coordinating GHN Dispatch') ?></strong>
                             </td>
+                            <?php endif; ?>
                         </tr>
                     </tbody>
                 </table>
@@ -347,9 +364,14 @@ $grand_total  = floatval($order['total_amount']);
                         <span class="text-muted">Merchandise Subtotal:</span>
                         <strong class="text-dark"><?= format_vnd($items_subtotal) ?></strong>
                     </div>
-                    <?php if ($shipping_fee > 0): ?>
+                    <?php if ($isFleetBatch && $shipping_fee <= 0): ?>
                     <div class="d-flex justify-content-between mb-2">
-                        <span class="text-muted">Shipping Fee (GHN Express):</span>
+                        <span class="text-muted">Fleet Batch Delivery:</span>
+                        <strong class="text-success">FREE (0 ₫)</strong>
+                    </div>
+                    <?php elseif ($shipping_fee > 0): ?>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted"><?= $isInternalTruck ? 'Internal Fleet Delivery Fee:' : 'Shipping Fee (GHN Express):' ?></span>
                         <strong><?= format_vnd($shipping_fee) ?></strong>
                     </div>
                     <?php endif; ?>
@@ -371,9 +393,15 @@ $grand_total  = floatval($order['total_amount']);
                     <div class="sign-name">Wholesale Logistics Dept.</div>
                 </div>
                 <div class="col-4 pod-col">
-                    <div class="sign-title">LOGISTICS CARRIER / GHN</div>
-                    <div class="sign-sub">(Signature &amp; Full Name)</div>
-                    <div class="sign-name">GHN Express Driver</div>
+                    <?php if ($isInternalTruck): ?>
+                        <div class="sign-title">DONG KHOI FLEET DRIVER</div>
+                        <div class="sign-sub">(Signature &amp; Full Name)</div>
+                        <div class="sign-name"><?= htmlspecialchars($fleetRefDisplay) ?></div>
+                    <?php else: ?>
+                        <div class="sign-title">LOGISTICS CARRIER / GHN</div>
+                        <div class="sign-sub">(Signature &amp; Full Name)</div>
+                        <div class="sign-name">GHN Express Driver</div>
+                    <?php endif; ?>
                 </div>
                 <div class="col-4 pod-col">
                     <div class="sign-title">HEAD CHEF / CANTEEN RECEIVER</div>

@@ -33,13 +33,13 @@ if (!$order_id) {
 $is_admin = isset($_SESSION['role']) && $_SESSION['role'] === 'admin';
 if ($is_admin) {
     $stmt = $conn->prepare(
-        "SELECT id, user_id, status, payment_method, payment_status, tracking_code, batch_id
+        "SELECT id, user_id, status, payment_method, payment_status, tracking_code, batch_id, ghn_warehouse, delivered_at, buyer_confirmed_at
          FROM orders WHERE id = ? LIMIT 1"
     );
     $stmt->bind_param("i", $order_id);
 } else {
     $stmt = $conn->prepare(
-        "SELECT id, user_id, status, payment_method, payment_status, tracking_code, batch_id
+        "SELECT id, user_id, status, payment_method, payment_status, tracking_code, batch_id, ghn_warehouse, delivered_at, buyer_confirmed_at
          FROM orders WHERE id = ? AND user_id = ? LIMIT 1"
     );
     $stmt->bind_param("ii", $order_id, $user_id);
@@ -53,58 +53,26 @@ if (!$order) {
     exit;
 }
 
-// Already delivered
-if ($order['status'] === 'delivered') {
-    echo json_encode(['status' => 'error', 'message' => 'Order has already been marked as delivered']);
+// Already confirmed & completed by buyer
+if ($order['status'] === 'delivered' && !empty($order['buyer_confirmed_at'])) {
+    echo json_encode(['status' => 'error', 'message' => 'Order has already been confirmed as received and completed.']);
     exit;
 }
 
-// Must be in shipped/processing state
-$receivable_statuses = ['shipped', 'processing', 'pending'];
-if (!in_array($order['status'], $receivable_statuses)) {
-    echo json_encode(['status' => 'error', 'message' => 'This order cannot be confirmed at its current status']);
-    exit;
-}
+// Check channel: GHN Express requires shipper 'delivered' first; internal B2B fleet allows once 'shipped'
+$tc = trim($order['tracking_code'] ?? '');
+$is_internal_fleet = !empty($order['batch_id']) || ($tc !== '' && preg_match('/^(TRUCK|FLEET|DKF)-/i', $tc));
 
-// ── Verify GHN status is delivering or delivered ────────────────────
-if (!empty($order['tracking_code'])) {
-    $token   = '';
-    $shop_id = '';
-    $res = $conn->query("SELECT shop_id, token FROM ghn_shops WHERE is_default = 1 LIMIT 1");
-    if ($res && $row = $res->fetch_assoc()) { $shop_id = $row['shop_id']; $token = $row['token']; }
-    if (empty($token)) {
-        $res = $conn->query("SELECT shop_id, token FROM ghn_shops LIMIT 1");
-        if ($res && $row = $res->fetch_assoc()) { $shop_id = $row['shop_id']; $token = $row['token']; }
+if ($is_internal_fleet) {
+    if (!in_array($order['status'], ['shipped', 'delivered'], true)) {
+        echo json_encode(['status' => 'error', 'message' => 'This fleet order has not been dispatched yet.']);
+        exit;
     }
-
-    if (!empty($token)) {
-        $api_base = getenv('GHN_API_URL') ?: 'https://dev-online-gateway.ghn.vn/shiip/public-api/v2';
-        $ch = curl_init();
-        curl_setopt_array($ch, [
-            CURLOPT_URL            => $api_base . '/shipping-order/detail',
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 8,
-            CURLOPT_CUSTOMREQUEST  => 'POST',
-            CURLOPT_POSTFIELDS     => json_encode(['order_code' => $order['tracking_code']]),
-            CURLOPT_HTTPHEADER     => [
-                'Content-Type: application/json',
-                'Token: ' . $token,
-                'ShopId: ' . $shop_id,
-            ],
-            CURLOPT_SSL_VERIFYPEER => false,
-        ]);
-        $resp = curl_exec($ch);
-        curl_close($ch);
-
-        if ($resp) {
-            $ghn = json_decode($resp, true);
-            $ghn_status = strtolower($ghn['data']['status'] ?? '');
-            $allowed_ghn = ['delivering', 'money_collect_delivering', 'delivered'];
-            if (!empty($ghn_status) && !in_array($ghn_status, $allowed_ghn)) {
-                echo json_encode(['status' => 'error', 'message' => 'Cannot confirm receipt — GHN status is: ' . strtoupper($ghn_status)]);
-                exit;
-            }
-        }
+} else {
+    // GHN Express: buyer can ONLY confirm after shipper has marked Delivered!
+    if ($order['status'] !== 'delivered') {
+        echo json_encode(['status' => 'error', 'message' => 'Cannot confirm receipt yet — please wait until the GHN shipper delivers your parcel.']);
+        exit;
     }
 }
 
@@ -117,15 +85,15 @@ try {
     $old_pay_status = $order['payment_status'];
     $new_pay_status = $old_pay_status;
 
-    // Set delivered
+    // Mark as delivered + buyer_confirmed_at = NOW() (Completed)
     if ($order['payment_method'] === 'cod') {
         $new_pay_status = 'paid';
-        $upd = $conn->prepare("UPDATE orders SET status = 'delivered', payment_status = 'paid' WHERE id = ?");
+        $upd = $conn->prepare("UPDATE orders SET status = 'delivered', payment_status = 'paid', delivered_at = COALESCE(delivered_at, NOW()), buyer_confirmed_at = NOW() WHERE id = ?");
         $upd->bind_param("i", $order_id);
         $upd->execute();
         $upd->close();
     } else {
-        $upd = $conn->prepare("UPDATE orders SET status = 'delivered' WHERE id = ?");
+        $upd = $conn->prepare("UPDATE orders SET status = 'delivered', delivered_at = COALESCE(delivered_at, NOW()), buyer_confirmed_at = NOW() WHERE id = ?");
         $upd->bind_param("i", $order_id);
         $upd->execute();
         $upd->close();
@@ -152,6 +120,11 @@ try {
     $log->close();
 
     $conn->commit();
+
+    // Send Order Completed confirmation email when buyer confirms receipt
+    require_once ROOT_PATH . '/app/services/NotificationService.php';
+    $notif = new \App\Services\NotificationService($conn);
+    $notif->sendOrderDeliveredEmail($order_id);
 } catch (Exception $e) {
     $conn->rollback();
     echo json_encode(['status' => 'error', 'message' => 'Database error: ' . $e->getMessage()]);

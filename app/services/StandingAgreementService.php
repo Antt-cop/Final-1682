@@ -387,6 +387,9 @@ class StandingAgreementService {
         if ($agr['status'] !== 'pending_signature') {
             return ['success' => false, 'message' => 'This contract is not awaiting signature (Current status: ' . $agr['status'] . ').'];
         }
+        if (!empty($agr['signed_at'])) {
+            return ['success' => false, 'message' => 'You have already signed this contract. Please wait for Administration to complete final activation (within 12 hours).'];
+        }
 
         $signerName = trim($signerName);
         if ($signerName === '') {
@@ -395,13 +398,14 @@ class StandingAgreementService {
 
         $reqDeposit = (float)($agr['required_deposit'] ?? 0);
         if ($reqDeposit > 0 && !$depositConfirmed && (float)($agr['user_security_deposit'] ?? 0) < $reqDeposit) {
-            return ['success' => false, 'message' => 'Please confirm the Escrow Security Deposit payment (' . format_vnd($reqDeposit) . ') to activate this contract.'];
+            return ['success' => false, 'message' => 'Please confirm the Escrow Security Deposit payment (' . format_vnd($reqDeposit) . ') to submit your signature.'];
         }
 
+        // Record Partner's digital signature while keeping status = 'pending_signature' until Admin reviews & activates!
         $now = date('Y-m-d H:i:s');
         $stmt = $this->conn->prepare("
             UPDATE standing_agreements
-            SET status = 'active', signed_by_name = ?, signed_at = ?
+            SET signed_by_name = ?, signed_at = ?
             WHERE id = ? AND user_id = ?
         ");
         $stmt->bind_param("ssii", $signerName, $now, $agreementId, $userId);
@@ -409,28 +413,21 @@ class StandingAgreementService {
             return ['success' => false, 'message' => 'Database error while recording digital signature.'];
         }
 
-        // Activate approved credit limit & record escrow security deposit on user profile
-        $creditLim = (float)($agr['approved_credit_limit'] ?? 20000000);
-        if ($creditLim > 0) {
-            $this->conn->query("UPDATE users SET credit_limit = GREATEST(credit_limit, $creditLim) WHERE id = $userId");
-        }
         if ($reqDeposit > 0 && $depositConfirmed) {
             $this->conn->query("UPDATE users SET security_deposit = GREATEST(security_deposit, $reqDeposit) WHERE id = $userId");
         }
 
-        // Generate 4 weeks of scheduled fleet batches immediately
-        $batchesCreated = $this->generateScheduleBatches($agreementId, 4);
-
-        // Notify Admin
+        // Notify Admin internally to review & activate
         $chkMsg = $this->conn->query("SHOW TABLES LIKE 'messages'");
         if ($chkMsg && $chkMsg->num_rows > 0) {
             $code = $agr['agreement_code'];
-            $subj = "[Contract Signed #$code] Activated by $signerName";
+            $creditLim = (float)($agr['approved_credit_limit'] ?? 20000000);
+            $subj = "[Partner Signed #$code] Ready for Admin Final Activation";
             $body = "Partner \"" . ($agr['institution_name'] ?: $agr['username']) . "\" has digitally signed Contract #$code.\n"
                   . "- Signatory: $signerName\n"
                   . "- Signed At: $now\n"
-                  . "- Credit Line Activated: " . format_vnd($creditLim) . "\n"
-                  . "- Scheduled Releases Generated: $batchesCreated fleet batches.";
+                  . "- Approved Credit Line: " . format_vnd($creditLim) . "\n"
+                  . "Please review the signed E-Contract and set Lifecycle Status to ACTIVE in Admin -> Standing Contracts.";
             $mStmt = $this->conn->prepare("INSERT INTO messages (sender_id, receiver_id, subject, body, created_at) VALUES (?, 1, ?, ?, NOW())");
             if ($mStmt) {
                 $mStmt->bind_param("iss", $userId, $subj, $body);
@@ -439,12 +436,13 @@ class StandingAgreementService {
             }
         }
 
-        $this->dispatchContractEmail($agreementId, 'contract_activated');
+        // Send thank-you + 12h review email to Partner & action-required alert to Admin
+        $this->dispatchContractEmail($agreementId, 'contract_signed');
 
         return [
             'success' => true,
-            'batches_created' => $batchesCreated,
-            'message' => "Master Contract #{$agr['agreement_code']} digitally signed and activated! $batchesCreated scheduled fleet delivery batches have been generated."
+            'batches_created' => 0,
+            'message' => "Thank you for signing Master Contract #{$agr['agreement_code']}! Please wait up to 12 hours for Dong Khoi Store Administration to verify and officially activate your contract & credit limit."
         ];
     }
 

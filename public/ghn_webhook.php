@@ -120,13 +120,17 @@ if ($localStatus) {
                 $updates[] = "status = ?";
                 $types .= "s";
                 $params[] = $localStatus;
+
+                if ($localStatus === 'delivered') {
+                    $updates[] = "delivered_at = NOW()";
+                }
                 
                 // Determine if we need to update payment_status based on COD + Delivered
                 if ($localStatus === 'delivered' && $row['payment_method'] === 'cod') {
                     $updates[] = "payment_status = ?";
                     $types .= "s";
                     $params[] = 'paid';
-                    $logMsg = "Updated order #{$orderId} to status: {$localStatus} (and set as paid)";
+                    $logMsg = "Updated order #{$orderId} to status: {$localStatus} (and set as paid; awaiting 24h buyer confirmation)";
                 } else {
                     $logMsg = "Updated order #{$orderId} to status: {$localStatus}";
                 }
@@ -149,14 +153,20 @@ if ($localStatus) {
                 file_put_contents(ROOT_PATH . '/ghn_webhook.log', date('Y-m-d H:i:s') . " - " . $logMsg . PHP_EOL, FILE_APPEND);
             }
 
-            // ── Delivering email notification ────────────────────────────────
-            // Send once when GHN status is 'delivering' and we haven't notified yet
+            // ── Delivering & Delivered email notifications ───────────────────
+            // 1. Send once when GHN status is 'delivering' and we haven't notified yet
             if (($status === 'delivering') && empty($row['delivering_notified_at'])) {
                 require_once ROOT_PATH . '/app/services/NotificationService.php';
                 $notif = new \App\Services\NotificationService($conn);
                 $notif->sendOrderDeliveringEmail($orderId);
             }
-            // ── End delivering notification ──────────────────────────────────
+            // 2. Send completion email when GHN status transitions to 'delivered'
+            if (($status === 'delivered') && ($currentStatus !== 'delivered')) {
+                require_once ROOT_PATH . '/app/services/NotificationService.php';
+                $notif = new \App\Services\NotificationService($conn);
+                $notif->sendOrderDeliveredEmail($orderId);
+            }
+            // ── End email notifications ──────────────────────────────────────
 
         } else {
             file_put_contents(ROOT_PATH . '/ghn_webhook.log', date('Y-m-d H:i:s') . " - No order found for tracking code: {$orderCode}" . PHP_EOL, FILE_APPEND);

@@ -20,7 +20,7 @@ $stmt = $conn->prepare("
     SELECT o.id, o.user_id, o.status, o.total_amount, o.payment_status, o.payment_method, o.payment_mode,
            o.deposit_amount, o.shipping_address, o.tracking_code, o.created_at,
            o.ghn_fee, o.ghn_warehouse, o.ghn_reason, o.ghn_cod_amount, o.ghn_is_partial_return,
-           o.order_type, o.batch_id,
+           o.order_type, o.batch_id, o.delivered_at, o.buyer_confirmed_at,
            b.batch_code, b.scheduled_date, b.status AS batch_status, b.tracking_ref AS batch_truck_ref,
            d.id AS dispute_id, d.status AS dispute_status, d.issue_type AS dispute_issue_type,
            d.deduction_amount AS dispute_deduction_amount, d.redelivery_date AS dispute_redelivery_date,
@@ -385,10 +385,31 @@ include INCLUDES_PATH . '/header.php';
                                     <div class="d-flex align-items-center flex-wrap" style="gap: 10px;">
                                         <?php
                                             $effective_ghn_status = ($gd && !empty($gd['status'])) ? $gd['status'] : '';
-                                            if (!empty($order['ghn_warehouse'])) {
+                                            // Check latest synced webhook status from ghn_webhook.log for exact step display (picking/picked/delivering/delivered)
+                                            $tcCodeForLog = trim($order['tracking_code'] ?? '');
+                                            if ($tcCodeForLog !== '' && file_exists(ROOT_PATH . '/ghn_webhook.log')) {
+                                                static $webhookLastStatusMap = null;
+                                                if ($webhookLastStatusMap === null) {
+                                                    $webhookLastStatusMap = [];
+                                                    $wLines = @file(ROOT_PATH . '/ghn_webhook.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+                                                    foreach ($wLines as $wl) {
+                                                        $jPos = strpos($wl, '{"OrderCode"');
+                                                        if ($jPos !== false) {
+                                                            $wp = json_decode(substr($wl, $jPos), true);
+                                                            if (is_array($wp) && !empty($wp['OrderCode']) && !empty($wp['Status'])) {
+                                                                $webhookLastStatusMap[$wp['OrderCode']] = strtolower((string)$wp['Status']);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (!empty($webhookLastStatusMap[$tcCodeForLog])) {
+                                                    $effective_ghn_status = $webhookLastStatusMap[$tcCodeForLog];
+                                                }
+                                            }
+                                            if (!empty($order['ghn_warehouse']) && $effective_ghn_status === '') {
                                                 if ($order['status'] === 'delivered') {
                                                     $effective_ghn_status = 'delivered';
-                                                } elseif ($order['status'] === 'shipped' && in_array(strtolower($effective_ghn_status), ['', 'ready_to_pick', 'picking'], true)) {
+                                                } elseif ($order['status'] === 'shipped') {
                                                     $effective_ghn_status = 'delivering';
                                                 } elseif ($order['status'] === 'returned') {
                                                     $effective_ghn_status = 'returned';
@@ -447,11 +468,20 @@ include INCLUDES_PATH . '/header.php';
                                                 </div>
                                             </div>
                                         <?php elseif (!empty($order['tracking_code'])): ?>
-                                            <a href="https://donhang.ghn.vn/?order_code=<?= htmlspecialchars($order['tracking_code']) ?>"
-                                               target="_blank"
-                                               class="btn btn-sm btn-primary">
+                                            <button type="button"
+                                                    class="btn btn-sm btn-primary btn-ghn-tracking font-weight-bold shadow-sm"
+                                                    data-order-id="<?= (int)$order['id'] ?>"
+                                                    data-order-num="<?= str_pad($order['id'], 5, '0', STR_PAD_LEFT) ?>"
+                                                    data-tracking-code="<?= htmlspecialchars($order['tracking_code']) ?>"
+                                                    data-local-status="<?= htmlspecialchars($order['status']) ?>"
+                                                    data-effective-ghn="<?= htmlspecialchars($effective_ghn_status ?: $order['status']) ?>"
+                                                    data-ghn-warehouse="<?= htmlspecialchars($order['ghn_warehouse'] ?? '') ?>"
+                                                    data-payment-method="<?= htmlspecialchars($order['payment_method'] ?? '') ?>"
+                                                    data-payment-status="<?= htmlspecialchars($order['payment_status'] ?? '') ?>"
+                                                    data-total-amount="<?= (int)$order['total_amount'] ?>"
+                                                    data-shipping-address="<?= htmlspecialchars($order['shipping_address'] ?? '') ?>">
                                                 <i class="fas fa-truck mr-1"></i> Tracking Order
-                                            </a>
+                                            </button>
                                             <span class="text-muted small ml-1">
                                                 Code: <strong><?= htmlspecialchars($order['tracking_code']) ?></strong>
                                             </span>
@@ -462,16 +492,34 @@ include INCLUDES_PATH . '/header.php';
                                         <?php endif; ?>
 
                                         <?php
-                                        // Only allow Confirm Receipt once the order is actually dispatched/shipped or GHN is delivering
-                                        $is_b2b_release    = !empty($order['batch_id']);
-                                        $show_received_btn = ($order['status'] !== 'delivered' && $order['status'] !== 'cancelled')
-                                                          && ($order['status'] === 'shipped' || ($order['batch_status'] ?? '') === 'dispatched' || $ghn_status_now === 'delivering');
-                                        
-                                        // Allow reporting discrepancy for any in-transit or delivered order
-                                        $can_report_issue  = in_array($order['status'], ['shipped', 'delivered']);
+                                        // Auto-complete any delivered order after 24 hours if buyer forgot to confirm
+                                        $is_b2b_release = !empty($order['batch_id']);
+                                        $is_buyer_confirmed = !empty($order['buyer_confirmed_at']);
+                                        $hours_since_delivered = 0;
+                                        if ($order['status'] === 'delivered' && !$is_buyer_confirmed && !empty($order['delivered_at'])) {
+                                            $hours_since_delivered = (time() - strtotime($order['delivered_at'])) / 3600;
+                                            if ($hours_since_delivered >= 24) {
+                                                $oidAuto = (int)$order['id'];
+                                                $conn->query("UPDATE orders SET buyer_confirmed_at = NOW() WHERE id = $oidAuto AND buyer_confirmed_at IS NULL");
+                                                $is_buyer_confirmed = true;
+                                            }
+                                        }
+
+                                        if ($is_b2b_release || $isInternalTruck) {
+                                            // Internal fleet: buyer confirms receipt once truck is dispatched/delivered
+                                            $show_received_btn = !$is_buyer_confirmed
+                                                              && in_array($order['status'], ['shipped', 'delivered'], true);
+                                        } else {
+                                            // GHN Express: buyer ONLY confirms AFTER shipper has delivered (NOT while shipping/delivering!)
+                                            $show_received_btn = ($order['status'] === 'delivered' && !$is_buyer_confirmed);
+                                        }
+                                        $show_completed_badge = ($order['status'] === 'delivered' && $is_buyer_confirmed);
+
+                                        // Allow reporting discrepancy once delivered (or in-transit for B2B fleet)
+                                        $can_report_issue  = ($order['status'] === 'delivered') || (($is_b2b_release || $isInternalTruck) && $order['status'] === 'shipped');
                                         ?>
 
-                                        <?php if ($order['status'] === 'delivered'): ?>
+                                        <?php if ($show_completed_badge): ?>
                                             <span class="badge badge-success px-3 py-2 font-weight-bold shadow-sm">
                                                 <i class="fas fa-check-circle mr-1"></i> Delivery Completed
                                             </span>
@@ -944,6 +992,243 @@ function previewDisputeImage(input) {
             document.getElementById('report-btn-text').style.display    = 'inline';
             document.getElementById('report-btn-loading').style.display = 'none';
             document.getElementById('confirm-report-btn').disabled      = false;
+        });
+    });
+})();
+</script>
+
+<!-- ===== Live GHN Express Tracking Modal ===== -->
+<div class="modal fade" id="ghnTrackingModal" tabindex="-1" role="dialog" aria-labelledby="ghnTrackingModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg" role="document">
+        <div class="modal-content" style="border-radius:14px; overflow:hidden; border:none;">
+            <div class="modal-header text-white" style="background: linear-gradient(135deg, #f26522 0%, #d94e0f 100%); border:none;">
+                <div>
+                    <h5 class="modal-title font-weight-bold mb-0" id="ghnTrackingModalLabel">
+                        <i class="fas fa-shipping-fast mr-2"></i> GHN Express Live Tracking — <span id="ghn-modal-code"></span>
+                    </h5>
+                    <small style="opacity:0.9;">Order <span id="ghn-modal-order-num"></span> &bull; Live GHN Staging API &amp; Webhook Sync</small>
+                </div>
+                <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body p-4" id="ghn-modal-body" style="background:#f8fafc;">
+                <div class="text-center py-4">
+                    <div class="spinner-border text-primary mb-2" role="status"></div>
+                    <div class="small text-muted">Fetching live parcel details from GHN API...</div>
+                </div>
+            </div>
+            <div class="modal-footer bg-white border-top">
+                <span class="small text-muted mr-auto"><i class="fas fa-server mr-1"></i> Source: <code>dev-online-gateway.ghn.vn</code></span>
+                <button type="button" class="btn btn-secondary btn-sm" data-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ── Live GHN Express Tracking Modal Handler ─────────────────────────────────
+(function () {
+    function escHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, function (m) {
+            return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+        });
+    }
+    function fmtVnd(n) {
+        return Number(n || 0).toLocaleString('vi-VN') + ' ₫';
+    }
+    function statusBadgeClass(st) {
+        st = String(st || '').toLowerCase();
+        if (st === 'delivered') return 'badge-success';
+        if (st === 'delivering' || st === 'shipped' || st === 'transporting' || st === 'picked') return 'badge-info';
+        if (st === 'cancel' || st === 'cancelled' || st === 'returned') return 'badge-danger';
+        return 'badge-warning text-dark';
+    }
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.btn-ghn-tracking');
+        if (!btn) return;
+
+        var orderId      = btn.getAttribute('data-order-id');
+        var orderNum     = btn.getAttribute('data-order-num');
+        var code         = btn.getAttribute('data-tracking-code');
+        var effectiveGhn = btn.getAttribute('data-effective-ghn') || '';
+        var wh           = btn.getAttribute('data-ghn-warehouse') || '';
+        var payMethod    = (btn.getAttribute('data-payment-method') || '').toUpperCase();
+        var payStatus    = (btn.getAttribute('data-payment-status') || '').toUpperCase();
+        var totalAmt     = btn.getAttribute('data-total-amount') || 0;
+        var fallbackAddr = btn.getAttribute('data-shipping-address') || '';
+
+        document.getElementById('ghn-modal-code').textContent = code;
+        document.getElementById('ghn-modal-order-num').textContent = '#' + orderNum;
+        var body = document.getElementById('ghn-modal-body');
+        body.innerHTML = '<div class="text-center py-4"><div class="spinner-border text-primary mb-2" role="status"></div><div class="small text-muted">Fetching live parcel details from GHN API...</div></div>';
+        $('#ghnTrackingModal').modal('show');
+
+        var fd = new FormData();
+        fd.append('order_id', orderId);
+
+        fetch('<?= BASE_URL ?>/app/ajax/ghn_order_detail.php', {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin'
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (json) {
+            var d = (json && json.code === 200 && json.data) ? json.data : null;
+            var whList = (json && Array.isArray(json.webhook_timeline)) ? json.webhook_timeline : [];
+            var latestWhStatus = (whList.length > 0 && whList[0].status) ? String(whList[0].status).toLowerCase() : '';
+            var rawSt = String(latestWhStatus || effectiveGhn || (d && d.status) || 'ready_to_pick').toLowerCase();
+            var statusLabel = rawSt.replace(/_/g, ' ').toUpperCase();
+            var toName  = (d && d.to_name) ? d.to_name : 'Customer';
+            var toPhone = (d && d.to_phone) ? d.to_phone : '—';
+            var toAddr  = (d && d.to_address) ? d.to_address : fallbackAddr;
+            var weight  = (d && d.weight) ? (d.weight + ' g') : '—';
+            var codAmt  = (d && typeof d.cod_amount !== 'undefined') ? d.cod_amount : (payMethod === 'COD' ? totalAmt : 0);
+            var hubName = (whList.length > 0 && whList[0].warehouse) ? whList[0].warehouse : (wh || (d && d.current_warehouse_name) || 'GHN Can Tho Hub - Ninh Kieu');
+            var leadtimeIso = (d && d.leadtime) ? String(d.leadtime).substring(0, 10) : '';
+
+            // 1. Human-readable ETA banner ("how long until delivery?")
+            var etaText = 'Estimated delivery in 1–2 business days (Can Tho Inner City)';
+            var etaBg   = '#eff6ff', etaBorder = '#bfdbfe', etaColor = '#1e40af';
+            if (rawSt === 'delivered') {
+                etaText = 'Parcel Delivered Successfully — Handed over to recipient.';
+                etaBg = '#f0fdf4'; etaBorder = '#bbf7d0'; etaColor = '#166534';
+            } else if (rawSt === 'cancel' || rawSt === 'cancelled' || rawSt === 'returned' || rawSt === 'delivery_fail') {
+                etaText = 'Shipment Cancelled / Delivery Failed — Returning or awaiting redelivery.';
+                etaBg = '#fef2f2'; etaBorder = '#fecaca'; etaColor = '#991b1b';
+            } else if (leadtimeIso) {
+                var parts = leadtimeIso.split('-');
+                var etaDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+                var now = new Date();
+                var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                var diffDays = Math.round((etaDate - today) / 86400000);
+                var fmtDate = parts[2] + '/' + parts[1] + '/' + parts[0];
+                if (diffDays <= 0) {
+                    etaText = 'Expected Delivery: Today (' + fmtDate + ') — Out for local Can Tho delivery';
+                } else if (diffDays === 1) {
+                    etaText = 'Expected Delivery: Tomorrow (' + fmtDate + ') — Approx. 1 day remaining';
+                } else {
+                    etaText = 'Expected Delivery: ' + fmtDate + ' — Approx. ' + diffDays + ' days remaining';
+                }
+            }
+
+            // 2. Visual 5-step GHN location stepper ("where is the parcel right now?")
+            var stepRankMap = {
+                'ready_to_pick': 1, 'picking': 1, 'money_collect_picking': 1,
+                'picked': 2,
+                'storing': 3, 'transporting': 3, 'sorting': 3,
+                'delivering': 4, 'money_collect_delivering': 4, 'shipped': 4,
+                'delivered': 5
+            };
+            var curRank = stepRankMap[rawSt] || 1;
+            var stepsDef = [
+                { r: 1, icon: 'fa-box-open',      title: 'Order Created',    sub: 'Central Warehouse' },
+                { r: 2, icon: 'fa-people-carry',  title: 'Picked Up',        sub: 'GHN Driver' },
+                { r: 3, icon: 'fa-warehouse',     title: 'Sorting Hub',      sub: 'Can Tho Hub' },
+                { r: 4, icon: 'fa-motorcycle',    title: 'Out for Delivery', sub: 'On the way' },
+                { r: 5, icon: 'fa-check-circle',  title: 'Delivered',        sub: 'Completed' }
+            ];
+            var stepperHtml = '<div class="d-flex justify-content-between text-center mb-3 px-1" style="gap:6px;">';
+            stepsDef.forEach(function (st) {
+                var done = (curRank >= st.r);
+                var active = (curRank === st.r);
+                var circleBg = done ? (rawSt === 'delivered' ? '#16a34a' : '#f26522') : '#e2e8f0';
+                var circleFg = done ? '#ffffff' : '#94a3b8';
+                var ring = active ? 'box-shadow:0 0 0 4px rgba(242,101,34,0.22);' : '';
+                stepperHtml += '<div style="flex:1; min-width:0;">'
+                    + '<div style="width:36px;height:36px;border-radius:50%;margin:0 auto 6px;display:flex;align-items:center;justify-content:center;background:' + circleBg + ';color:' + circleFg + ';' + ring + '">'
+                    + '  <i class="fas ' + st.icon + '"></i>'
+                    + '</div>'
+                    + '<div class="font-weight-bold" style="font-size:11px;color:' + (done ? '#0f172a' : '#94a3b8') + ';">' + st.title + '</div>'
+                    + '<div style="font-size:10px;color:#64748b;">' + st.sub + '</div>'
+                    + '</div>';
+            });
+            stepperHtml += '</div>';
+
+            // 3. Full timestamped timeline (Webhook events + GHN API log + Waybill Created)
+            var statusDesc = {
+                'ready_to_pick': 'Parcel registered at Dong Khoi Store Warehouse, awaiting GHN pickup.',
+                'picking':       'GHN pickup driver is arriving at Dong Khoi Central Warehouse.',
+                'picked':        'GHN driver has collected the parcel and is heading to sorting hub.',
+                'storing':       'Parcel arrived and stored at GHN Can Tho sorting hub.',
+                'transporting':  'Parcel is in transit between GHN Can Tho logistics hubs.',
+                'sorting':       'Parcel is being sorted for destination district delivery.',
+                'delivering':    'GHN shipper is out for delivery to recipient address.',
+                'delivered':     'Parcel successfully delivered and signed by recipient.',
+                'delivery_fail': 'Delivery attempt unsuccessful — awaiting redelivery.',
+                'returned':      'Delivery unsuccessful — parcel returning to sender.',
+                'cancel':        'GHN waybill cancelled.'
+            };
+
+            var logsHtml = '';
+            whList.forEach(function (ev) {
+                var evSt = String(ev.status || '').toLowerCase();
+                var evLabel = evSt.replace(/_/g, ' ').toUpperCase();
+                var desc = statusDesc[evSt] || ('Status updated to ' + evLabel);
+                var loc = ev.warehouse || hubName;
+                logsHtml += '<li class="list-group-item py-2 px-3">'
+                    + '<div class="d-flex justify-content-between align-items-center">'
+                    + '  <span><span class="badge ' + statusBadgeClass(evSt) + ' mr-2">' + escHtml(evLabel) + '</span><strong>' + escHtml(loc) + '</strong></span>'
+                    + '  <small class="text-muted"><i class="far fa-clock mr-1"></i>' + escHtml(ev.time) + '</small>'
+                    + '</div>'
+                    + '<div class="small text-muted mt-1">' + escHtml(desc) + (ev.reason ? ' — ' + escHtml(ev.reason) : '') + '</div>'
+                    + '</li>';
+            });
+
+            if (d && Array.isArray(d.log) && d.log.length > 0) {
+                d.log.slice().reverse().forEach(function (item) {
+                    var st = String(item.status || '').toLowerCase();
+                    var dt = item.updated_date ? String(item.updated_date).replace('T', ' ').substring(0, 19) : '';
+                    logsHtml += '<li class="list-group-item py-2 px-3 bg-light">'
+                        + '<div class="d-flex justify-content-between align-items-center">'
+                        + '  <span><span class="badge ' + statusBadgeClass(st) + ' mr-2">' + escHtml(st.replace(/_/g, ' ').toUpperCase()) + '</span>GHN Staging API</span>'
+                        + '  <small class="text-muted"><i class="far fa-clock mr-1"></i>' + escHtml(dt) + '</small>'
+                        + '</div>'
+                        + '<div class="small text-muted mt-1">' + escHtml(statusDesc[st] || 'GHN parcel event recorded.') + '</div>'
+                        + '</li>';
+                });
+            }
+
+            if (d && d.created_date) {
+                var cdt = String(d.created_date).replace('T', ' ').substring(0, 19);
+                logsHtml += '<li class="list-group-item py-2 px-3">'
+                    + '<div class="d-flex justify-content-between align-items-center">'
+                    + '  <span><span class="badge badge-secondary mr-2">WAYBILL CREATED</span>Dong Khoi Central Warehouse (Ninh Kieu)</span>'
+                    + '  <small class="text-muted"><i class="far fa-clock mr-1"></i>' + escHtml(cdt) + '</small>'
+                    + '</div>'
+                    + '<div class="small text-muted mt-1">Waybill <strong>' + escHtml(code) + '</strong> registered on GHN Staging Gateway.</div>'
+                    + '</li>';
+            }
+
+            if (!logsHtml) {
+                logsHtml = '<li class="list-group-item py-2 px-3 text-muted small">Parcel registered with GHN Staging (<code>' + escHtml(code) + '</code>). Current status: <strong>' + escHtml(statusLabel) + '</strong>.</li>';
+            }
+
+            body.innerHTML = ''
+                + '<div class="p-3 rounded mb-3 d-flex align-items-center justify-content-between flex-wrap" style="background:' + etaBg + ';border:1px solid ' + etaBorder + ';color:' + etaColor + ';gap:8px;">'
+                + '  <div class="font-weight-bold small"><i class="fas fa-clock mr-2"></i>' + escHtml(etaText) + '</div>'
+                + '  <span class="badge ' + statusBadgeClass(rawSt) + ' px-3 py-1">' + escHtml(statusLabel) + '</span>'
+                + '</div>'
+                + '<div class="card border-0 shadow-sm mb-3">'
+                + '  <div class="card-body pb-2">'
+                +      stepperHtml
+                + '    <hr class="my-2">'
+                + '    <div class="row small pt-1">'
+                + '      <div class="col-md-6 mb-2"><i class="fas fa-user text-secondary mr-1"></i> <strong>Recipient:</strong> ' + escHtml(toName) + ' (' + escHtml(toPhone) + ')</div>'
+                + '      <div class="col-md-6 mb-2"><i class="fas fa-warehouse text-secondary mr-1"></i> <strong>Current Location:</strong> ' + escHtml(hubName) + '</div>'
+                + '      <div class="col-md-12 mb-2"><i class="fas fa-map-marker-alt text-danger mr-1"></i> <strong>Destination:</strong> ' + escHtml(toAddr) + '</div>'
+                + '      <div class="col-md-4 mb-1"><i class="fas fa-weight-hanging text-secondary mr-1"></i> <strong>Weight:</strong> ' + escHtml(weight) + '</div>'
+                + '      <div class="col-md-4 mb-1"><i class="fas fa-money-bill-wave text-success mr-1"></i> <strong>COD:</strong> ' + fmtVnd(codAmt) + ' <span class="badge badge-light border ml-1">' + escHtml(payStatus) + '</span></div>'
+                + '      <div class="col-md-4 mb-1"><i class="fas fa-calendar-check text-info mr-1"></i> <strong>Est. Date:</strong> ' + escHtml(leadtimeIso || '—') + '</div>'
+                + '    </div>'
+                + '  </div>'
+                + '</div>'
+                + '<h6 class="font-weight-bold text-dark mb-2"><i class="fas fa-route text-primary mr-1"></i> Detailed Shipment Timeline</h6>'
+                + '<ul class="list-group list-group-flush shadow-sm rounded">' + logsHtml + '</ul>';
+        })
+        .catch(function (err) {
+            body.innerHTML = '<div class="alert alert-warning mb-0"><i class="fas fa-exclamation-triangle mr-1"></i> Could not reach GHN Staging API (' + escHtml(err.message) + ').<br>Local synced status: <strong>' + escHtml(effectiveGhn.toUpperCase()) + '</strong> &bull; Hub: <strong>' + escHtml(wh || 'GHN Can Tho Hub') + '</strong></div>';
         });
     });
 })();

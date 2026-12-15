@@ -23,6 +23,8 @@ $result = $vnpayService->verifyResponse($_GET);
 
 $isValid       = $result['isValid'];
 $isSuccess     = $result['isSuccess'];
+$txnType       = $result['txnType'] ?? 'order';
+$refId         = (int)($result['refId'] ?? 0);
 $orderId       = $result['orderId'];
 $amount        = $result['amount'];
 $transactionNo = $result['transactionNo'];
@@ -33,8 +35,81 @@ $message       = $result['message'];
 $order = null;
 $isPartialDepositOrder = false;
 $deferredDebtAmount = 0.0;
+$isCreditSettlement = in_array($txnType, ['soa', 'debt'], true);
+$settlementRefLabel = '';
+$restoredCreditLine = 0.0;
+$remainingDebtAfter = 0.0;
 
-if ($orderId > 0) {
+if ($isCreditSettlement && $refId > 0) {
+    $conn = getDbConnection();
+    require_once ROOT_PATH . '/app/services/BillingStatementService.php';
+    require_once ROOT_PATH . '/app/services/CreditManagementService.php';
+    $billingService = new BillingStatementService($conn);
+    $creditSvc      = new CreditManagementService($conn);
+
+    if ($txnType === 'soa') {
+        $sStmt = $conn->prepare("SELECT * FROM billing_statements WHERE id = ? LIMIT 1");
+        $sStmt->bind_param("i", $refId);
+        $sStmt->execute();
+        $soaRow = $sStmt->get_result()->fetch_assoc();
+        $sStmt->close();
+
+        if ($soaRow) {
+            $settlementRefLabel = $soaRow['statement_code'];
+            $targetUserId = (int)$soaRow['user_id'];
+            if ($isValid && $isSuccess && $soaRow['status'] !== 'settled') {
+                $unpaid = max(0.0, (float)$soaRow['total_amount'] - (float)$soaRow['paid_amount']);
+                $settleAmt = ($unpaid > 0) ? min($amount, $unpaid) : $amount;
+                $billingService->settleStatement($refId, 'vnpay', $settleAmt);
+            }
+            $uInfo = $conn->query("SELECT credit_limit, current_debt FROM users WHERE id = $targetUserId LIMIT 1")->fetch_assoc();
+            if ($uInfo) {
+                $restoredCreditLine = (float)$uInfo['credit_limit'];
+                $remainingDebtAfter = (float)$uInfo['current_debt'];
+            }
+        }
+    } elseif ($txnType === 'debt') {
+        $targetUserId = $refId;
+        $settlementRefLabel = 'B2B Trade Credit Balance (Partner #' . $targetUserId . ')';
+        if ($isValid && $isSuccess) {
+            // 1. Auto-generate an SOA for any unbilled deferred orders so accounting stays 100% auditable
+            $cycleStart = date('Y-m-01', strtotime('-1 year'));
+            $cycleEnd   = date('Y-m-d', strtotime('+1 day'));
+            $autoSoaId  = $billingService->generateCycleStatement($targetUserId, $cycleStart, $cycleEnd);
+            if ($autoSoaId) {
+                $autoSoa = $conn->query("SELECT statement_code FROM billing_statements WHERE id = $autoSoaId LIMIT 1")->fetch_assoc();
+                if ($autoSoa) {
+                    $settlementRefLabel = $autoSoa['statement_code'];
+                }
+            }
+
+            // 2. Settle all open SOAs for this partner
+            $openRes = $conn->query("SELECT id, total_amount, paid_amount FROM billing_statements WHERE user_id = $targetUserId AND status != 'settled' ORDER BY id ASC");
+            $settledViaSoa = 0.0;
+            if ($openRes) {
+                while ($oSoa = $openRes->fetch_assoc()) {
+                    $rem = max(0.0, (float)$oSoa['total_amount'] - (float)$oSoa['paid_amount']);
+                    if ($rem > 0) {
+                        $billingService->settleStatement((int)$oSoa['id'], 'vnpay', $rem);
+                        $settledViaSoa += $rem;
+                    }
+                }
+            }
+
+            // 3. Release any remaining direct debt & mark unpaid credit orders as paid
+            $leftover = max(0.0, $amount - $settledViaSoa);
+            if ($leftover > 0.01) {
+                $creditSvc->releaseDebt($targetUserId, $leftover);
+            }
+            $conn->query("UPDATE orders SET payment_status = 'paid' WHERE user_id = $targetUserId AND payment_mode IN ('deferred_to_cycle', 'partial_deposit') AND payment_status = 'unpaid' AND status NOT IN ('cancelled', 'returned')");
+        }
+        $uInfo = $conn->query("SELECT credit_limit, current_debt FROM users WHERE id = $targetUserId LIMIT 1")->fetch_assoc();
+        if ($uInfo) {
+            $restoredCreditLine = (float)$uInfo['credit_limit'];
+            $remainingDebtAfter = (float)$uInfo['current_debt'];
+        }
+    }
+} elseif ($orderId > 0) {
     $conn = getDbConnection();
     $stmt = $conn->prepare("SELECT o.*, u.username, u.email FROM orders o LEFT JOIN users u ON o.user_id = u.id WHERE o.id = ? LIMIT 1");
     if ($stmt) {
@@ -155,11 +230,15 @@ include INCLUDES_PATH . '/header.php';
                             <div style="width: 76px; height: 76px; border-radius: 50%; background: rgba(255,255,255,0.2); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 12px; font-size: 38px;">
                                 <i class="fas fa-check-circle"></i>
                             </div>
-                            <h3 class="font-weight-bold mb-1 text-white"><?= $isPartialDepositOrder ? 'Security Deposit Paid!' : 'Payment Successful!' ?></h3>
+                            <h3 class="font-weight-bold mb-1 text-white">
+                                <?= $isCreditSettlement ? 'B2B Trade Credit Settled!' : ($isPartialDepositOrder ? 'Security Deposit Paid!' : 'Payment Successful!') ?>
+                            </h3>
                             <p class="mb-0 text-white-50 small">
-                                <?= $isPartialDepositOrder
-                                    ? 'Your B2B order is confirmed; remaining balance deferred to Statement of Account'
-                                    : 'Your wholesale order has been confirmed and paid via VNPAY Sandbox' ?>
+                                <?= $isCreditSettlement
+                                    ? 'Your B2B Statement / Credit debt has been settled via VNPAY and your credit limit is restored'
+                                    : ($isPartialDepositOrder
+                                        ? 'Your B2B order is confirmed; remaining balance deferred to Statement of Account'
+                                        : 'Your wholesale order has been confirmed and paid via VNPAY Sandbox') ?>
                             </p>
                         </div>
 
@@ -175,6 +254,20 @@ include INCLUDES_PATH . '/header.php';
                             <div class="table-responsive">
                                 <table class="table table-bordered mb-0" style="font-size: 14px;">
                                     <tbody>
+                                        <?php if ($isCreditSettlement): ?>
+                                        <tr>
+                                            <td class="bg-light font-weight-bold" style="width: 35%;">Settlement Reference</td>
+                                            <td class="font-weight-bold text-primary"><?= htmlspecialchars($settlementRefLabel ?: $result['txnRef']) ?></td>
+                                        </tr>
+                                        <tr>
+                                            <td class="bg-light font-weight-bold">Amount Paid Today</td>
+                                            <td class="font-weight-bold text-success" style="font-size: 16px;"><?= format_vnd($amount) ?></td>
+                                        </tr>
+                                        <tr>
+                                            <td class="bg-light font-weight-bold">Remaining Trade Debt</td>
+                                            <td class="font-weight-bold text-success"><?= format_vnd($remainingDebtAfter) ?> <small class="text-muted">(Credit Line: <?= format_vnd($restoredCreditLine) ?>)</small></td>
+                                        </tr>
+                                        <?php else: ?>
                                         <tr>
                                             <td class="bg-light font-weight-bold" style="width: 35%;">Order ID</td>
                                             <td class="font-weight-bold text-primary">#<?= htmlspecialchars($orderId) ?></td>
@@ -183,6 +276,7 @@ include INCLUDES_PATH . '/header.php';
                                             <td class="bg-light font-weight-bold">Amount Paid Today</td>
                                             <td class="font-weight-bold text-success" style="font-size: 16px;"><?= format_vnd($amount) ?></td>
                                         </tr>
+                                        <?php endif; ?>
                                         <?php if ($isPartialDepositOrder): ?>
                                         <tr>
                                             <td class="bg-light font-weight-bold">Deferred to B2B SOA</td>
@@ -228,12 +322,21 @@ include INCLUDES_PATH . '/header.php';
                             </div>
 
                             <div class="d-flex justify-content-between align-items-center mt-4 flex-wrap" style="gap: 10px;">
-                                <a href="<?= BASE_URL ?>/public/tracking.php" class="btn btn-outline-primary px-4">
-                                    <i class="fas fa-shipping-fast mr-1"></i> Track Order
-                                </a>
-                                <a href="<?= BASE_URL ?>/index.php" class="btn btn-primary px-4" style="background: #005baa; border-color: #005baa;">
-                                    <i class="fas fa-shopping-basket mr-1"></i> Continue Shopping
-                                </a>
+                                <?php if ($isCreditSettlement): ?>
+                                    <a href="<?= BASE_URL ?>/public/my-account.php" class="btn btn-primary px-4" style="background: #005baa; border-color: #005baa;">
+                                        <i class="fas fa-wallet mr-1"></i> View Restored Credit Limit
+                                    </a>
+                                    <a href="<?= BASE_URL ?>/index.php" class="btn btn-outline-primary px-4">
+                                        <i class="fas fa-shopping-basket mr-1"></i> Continue Ordering
+                                    </a>
+                                <?php else: ?>
+                                    <a href="<?= BASE_URL ?>/public/tracking.php" class="btn btn-outline-primary px-4">
+                                        <i class="fas fa-shipping-fast mr-1"></i> Track Order
+                                    </a>
+                                    <a href="<?= BASE_URL ?>/index.php" class="btn btn-primary px-4" style="background: #005baa; border-color: #005baa;">
+                                        <i class="fas fa-shopping-basket mr-1"></i> Continue Shopping
+                                    </a>
+                                <?php endif; ?>
                             </div>
                         </div>
 
@@ -277,9 +380,15 @@ include INCLUDES_PATH . '/header.php';
                             <?php endif; ?>
 
                             <div class="d-flex justify-content-between align-items-center mt-4 flex-wrap" style="gap: 10px;">
-                                <a href="<?= BASE_URL ?>/index.php" class="btn btn-secondary px-4">
-                                    <i class="fas fa-home mr-1"></i> Return to Catalog
-                                </a>
+                                <?php if ($isCreditSettlement): ?>
+                                    <a href="<?= BASE_URL ?>/public/my-account.php" class="btn btn-primary px-4" style="background: #005baa; border-color: #005baa;">
+                                        <i class="fas fa-arrow-left mr-1"></i> Return to My Account
+                                    </a>
+                                <?php else: ?>
+                                    <a href="<?= BASE_URL ?>/index.php" class="btn btn-secondary px-4">
+                                        <i class="fas fa-home mr-1"></i> Return to Catalog
+                                    </a>
+                                <?php endif; ?>
                             </div>
                         </div>
                     <?php endif; ?>

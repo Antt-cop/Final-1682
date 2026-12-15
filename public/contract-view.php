@@ -282,12 +282,12 @@ include INCLUDES_PATH . '/header.php';
             </div>
         </div>
 
-        <?php if (!$isAdmin && (int)$agr['user_id'] === $userId && $agr['status'] === 'pending_signature'): ?>
+        <?php if (!$isAdmin && (int)$agr['user_id'] === $userId && $agr['status'] === 'pending_signature' && empty($agr['signed_at'])): ?>
         <!-- Interactive Digital Signature Box for User 1 -->
         <div class="mt-4 p-4 rounded border border-primary no-print" style="background: #eff6ff;">
-            <h5 class="font-weight-bold text-primary mb-2"><i class="fas fa-file-signature mr-2"></i> Partner Digital Signature &amp; Contract Activation</h5>
+            <h5 class="font-weight-bold text-primary mb-2"><i class="fas fa-file-signature mr-2"></i> Partner Digital Signature</h5>
             <p class="small text-muted mb-3">
-                Review the approved credit limit and fixed 30-day billing schedule above. Signing below immediately activates your trade credit line and generates your upcoming 4 weeks of scheduled fleet delivery batches.
+                Review the approved credit limit and fixed 30-day billing schedule above. Submitting your digital signature sends the signed agreement to Dong Khoi Store Administration for final verification and activation (within 12 hours).
             </p>
             <form action="<?= BASE_URL ?>/app/handlers/contract_actions.php" method="POST">
                 <input type="hidden" name="action" value="sign_contract">
@@ -304,7 +304,7 @@ include INCLUDES_PATH . '/header.php';
                         <div class="custom-control custom-checkbox mt-2">
                             <input type="checkbox" class="custom-control-input" id="chk_deposit" name="deposit_confirmed" value="1" required>
                             <label class="custom-control-label small font-weight-bold text-dark" for="chk_deposit">
-                                Confirm Escrow Security Deposit transfer (<?= format_vnd($reqDeposit) ?>) via Corporate Wire / MoMo B2B
+                                Confirm Escrow Security Deposit transfer (<?= format_vnd($reqDeposit) ?>) via Corporate Wire / VNPAY
                             </label>
                         </div>
                     </div>
@@ -319,7 +319,7 @@ include INCLUDES_PATH . '/header.php';
                 </div>
 
                 <button type="submit" class="btn btn-primary font-weight-bold px-4">
-                    <i class="fas fa-signature mr-1"></i> Digitally Sign &amp; Activate Master Contract
+                    <i class="fas fa-signature mr-1"></i> Submit Digital Signature
                 </button>
             </form>
         </div>
